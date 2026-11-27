@@ -28,7 +28,25 @@ if [[ "${1:-all}" == ws_perception ]]; then
   exec bash "$ROBOT_CORE/perception/visual_dynamic_perception/scripts/build.sh"
 fi
 
+# 自动识别 ROS2 版本（优先使用已设置的 ROS_DISTRO，否则按系统已安装的 /opt/ros/* 探测）
+if [ -z "${ROS_DISTRO:-}" ] || [ ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
+  for _d in humble jazzy iron galactic foxy rolling; do
+    if [ -f "/opt/ros/$_d/setup.bash" ]; then
+      ROS_DISTRO="$_d"
+      break
+    fi
+  done
+  if [ -z "${ROS_DISTRO:-}" ]; then
+    for _s in /opt/ros/*/setup.bash; do
+      [ -f "$_s" ] || continue
+      ROS_DISTRO="$(basename "$(dirname "$_s")")"
+      break
+    done
+  fi
+  unset _d _s
+fi
 : "${ROS_DISTRO:=humble}"
+export ROS_DISTRO
 [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ] && source "/opt/ros/$ROS_DISTRO/setup.bash"
 
 # 包内编译并行度（单个包 make -jN）。
@@ -52,7 +70,7 @@ sensors/camera/mvs_ros2_pkg sensors/lidar/livox_ros2_driver sensors/lidar/rslida
 sensors/lidar/rslidar_msg sensors/lidar/HesaiLidar_ROS_2.0 sensors/lidar/unitree_lidar \
 sensors/imu_serial"
 PATHS_rtabmap="localization/visual_slam"
-PATHS_ws_nav="navigation/scan_planner"
+PATHS_ws_nav="navigation/HAVEN-Planner"
 PATHS_agent_ws="voice/agent"
 PATHS_tts="voice/tts"
 

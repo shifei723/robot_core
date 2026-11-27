@@ -1,0 +1,174 @@
+{
+  "configById": {
+    "3D!main336l": {
+      "cameraState": {
+        "distance": 8,
+        "perspective": true,
+        "phi": 55,
+        "thetaOffset": 225,
+        "target": [0, 0, 0],
+        "targetOffset": [1.5, 0, 0],
+        "targetOrientation": [0, 0, 0, 1],
+        "fovy": 45,
+        "near": 0.05,
+        "far": 120
+      },
+      "followMode": "follow-pose",
+      "followTf": "map",
+      "scene": {
+        "enableStats": true,
+        "transforms": {
+          "showLabel": true,
+          "labelSize": 0.15,
+          "axisScale": 0.4,
+          "editable": false
+        }
+      },
+      "publish": {
+        "type": "pose",
+        "poseTopic": "/goal_pose",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26
+      },
+      "transforms": {
+        "frame:map": { "visible": true },
+        "frame:world": { "visible": true },
+        "frame:base_link": { "visible": true },
+        "frame:camera_link": { "visible": false }
+      },
+      "topics": {
+        "/map": {
+          "visible": true,
+          "alpha": 0.65
+        },
+        "/cloud_map": {
+          "visible": false,
+          "pointSize": 3,
+          "colorMode": "rgb"
+        },
+        "/cloud_obstacles": {
+          "visible": true,
+          "pointSize": 3,
+          "colorMode": "flat",
+          "color": "#f59e0b"
+        },
+        "/cloud_ground": {
+          "visible": false,
+          "pointSize": 2,
+          "colorMode": "flat",
+          "color": "#64748b"
+        },
+        "/mapPath": {
+          "visible": true,
+          "lineWidth": 0.06,
+          "color": "#22c55e"
+        },
+        "/path": {
+          "visible": true,
+          "lineWidth": 0.04,
+          "color": "#38bdf8"
+        },
+        "/odometry_base": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [0.5, 0.1, 0.1],
+          "color": "#38bdf8"
+        },
+        "/odometry_global": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [0.6, 0.12, 0.12],
+          "color": "#22c55e"
+        },
+        "/goal_pose": {
+          "visible": true,
+          "type": "arrow",
+          "color": "#ef4444"
+        },
+        "/goal_point": {
+          "visible": true
+        },
+        "/a_star_list": {
+          "visible": true
+        },
+        "/optimal_list": {
+          "visible": true
+        },
+        "/self_inflation": {
+          "visible": true
+        },
+        "/dynamic_obstacles/markers": {
+          "visible": true
+        },
+        "/dynamic_obstacles/cloud_dynamic": {
+          "visible": true,
+          "pointSize": 6,
+          "colorMode": "flat",
+          "color": "#ff3b30"
+        },
+        "/dynamic_obstacles/cloud_static": {
+          "visible": false,
+          "pointSize": 3,
+          "colorMode": "flat",
+          "color": "#94a3b8"
+        },
+        "/onboard_detector/dynamic_bboxes": {
+          "visible": true
+        },
+        "/onboard_detector/dynamic_point_cloud": {
+          "visible": true,
+          "pointSize": 5,
+          "colorMode": "flat",
+          "color": "#ff4343"
+        },
+        "/camera/depth/points": {
+          "visible": false,
+          "pointSize": 2,
+          "colorMode": "flat",
+          "color": "#9daec4"
+        }
+      },
+      "layers": {}
+    },
+    "Image!camera336l": {
+      "imageMode": {
+        "imageTopic": "/camera/color/image_raw/compressed"
+      }
+    },
+    "RawMessages!cmdVel": {
+      "topicPath": "/cmd_vel",
+      "diffEnabled": false,
+      "showFullMessageForDiff": false
+    },
+    "RawMessages!dynamicStats": {
+      "topicPath": "/dynamic_obstacles/perception_stats",
+      "diffEnabled": false,
+      "showFullMessageForDiff": false
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "linkedGlobalVariables": [],
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": "3D!main336l",
+    "second": {
+      "direction": "column",
+      "first": "Image!camera336l",
+      "second": {
+        "direction": "column",
+        "first": "RawMessages!cmdVel",
+        "second": "RawMessages!dynamicStats",
+        "splitPercentage": 50
+      },
+      "splitPercentage": 55
+    },
+    "splitPercentage": 68
+  }
+}

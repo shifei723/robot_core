@@ -25,7 +25,11 @@
 #include <unistd.h>
 #include <vector>
 
+#if __has_include(<cv_bridge/cv_bridge.hpp>)
 #include <cv_bridge/cv_bridge.hpp>
+#else
+#include <cv_bridge/cv_bridge.h>
+#endif
 #include <ros/ros.h>
 #include <rosbag/bag.h>
 #include <rosbag/view.h>

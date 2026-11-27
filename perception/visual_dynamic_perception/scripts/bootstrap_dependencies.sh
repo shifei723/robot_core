@@ -4,11 +4,38 @@ set -euo pipefail
 perception_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 perception_prefix="$perception_root/.deps"
 mkdir -p "$perception_prefix/downloads" "$perception_prefix/src"
-if [[ ! -f /opt/ros/jazzy/setup.bash ]]; then
-  echo 'ROS 2 Jazzy is required. See README.md system prerequisites.' >&2
+if [[ -z "${ROS_DISTRO:-}" || ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]]; then
+  for _vp_d in jazzy humble; do
+    if [[ -f "/opt/ros/$_vp_d/setup.bash" ]]; then
+      ROS_DISTRO="$_vp_d"
+      break
+    fi
+  done
+  if [[ -z "${ROS_DISTRO:-}" ]]; then
+    for _vp_s in /opt/ros/*/setup.bash; do
+      [[ -f "$_vp_s" ]] || continue
+      ROS_DISTRO="$(basename "$(dirname "$_vp_s")")"
+      break
+    done
+  fi
+  unset _vp_d _vp_s
+fi
+: "${ROS_DISTRO:=humble}"
+export ROS_DISTRO
+if [[ ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]]; then
+  echo "ROS 2 ($ROS_DISTRO) is required. See README.md system prerequisites." >&2
   exit 1
 fi
-for perception_deb in ros-jazzy-foxglove-bridge ros-jazzy-rosx-introspection ros-jazzy-vision-msgs rapidjson-dev; do
+for perception_deb in \
+  "ros-${ROS_DISTRO}-foxglove-bridge" \
+  "ros-${ROS_DISTRO}-rosx-introspection" \
+  "ros-${ROS_DISTRO}-vision-msgs" \
+  "ros-${ROS_DISTRO}-backward-ros" \
+  "ros-${ROS_DISTRO}-image-publisher" \
+  "ros-${ROS_DISTRO}-camera-info-manager" \
+  "ros-${ROS_DISTRO}-camera-calibration-parsers" \
+  libdw-dev \
+  rapidjson-dev; do
   (
     cd "$perception_prefix/downloads"
     apt-get download "$perception_deb"

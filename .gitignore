@@ -55,6 +55,7 @@ env/
 # aarch64 576M / x86_64 1.6G，静态库版，超出 Git LFS 免费额度；
 # 用 assets/fetch_open3d.sh 从本地副本 / 网盘 / Release 获取。
 third/open3d141/
+third_party/open3d141/
 third/open3d141_x86/
 CMakeCache.txt
 CMakeFiles/
@@ -158,3 +159,7 @@ Thumbs.db
 /perception/visual_dynamic_perception/logs/
 !sensors/camera/orbbec_camera/orbbec_camera/SDK/**/*.so
 !sensors/camera/orbbec_camera/orbbec_camera/SDK/**/*.so.*
+
+# 本地未跟踪的 librealsense 目录
+/sensors/camera/librealsense/src/core/
+/sensors/camera/librealsense/wrappers/rest-api/app/core/

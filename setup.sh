@@ -31,8 +31,25 @@ export ROBOT_CORE="$(cd "$(dirname "$_RC_SRC")" && pwd)"
 [ -d "$ROBOT_MODELS" ] || ROBOT_MODELS="/data/models"
 export ROBOT_MODELS
 
-# 加载 ROS2
+# 加载 ROS2（优先使用已设置的 ROS_DISTRO，否则自动探测 /opt/ros/*）
+if [ -z "${ROS_DISTRO:-}" ] || [ ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
+  for _d in humble jazzy iron galactic foxy rolling; do
+    if [ -f "/opt/ros/$_d/setup.bash" ]; then
+      ROS_DISTRO="$_d"
+      break
+    fi
+  done
+  if [ -z "${ROS_DISTRO:-}" ]; then
+    for _s in /opt/ros/*/setup.bash; do
+      [ -f "$_s" ] || continue
+      ROS_DISTRO="$(basename "$(dirname "$_s")")"
+      break
+    done
+  fi
+  unset _d _s
+fi
 : "${ROS_DISTRO:=humble}"
+export ROS_DISTRO
 if [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
   # shellcheck disable=SC1091
   source "/opt/ros/$ROS_DISTRO/setup.bash"

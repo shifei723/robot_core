@@ -82,17 +82,15 @@ def _setup(context):
         # 自行算出相机位姿, 所以这里和 body_pose 共用同一个话题
         sensor_pose = "/odometry_base"
         cloud = "/LIO/clouds_lidar"
-        depth = "/camera/camera/aligned_depth_to_color/image_raw"
+        depth = LaunchConfiguration("real_depth_topic").perform(context)
         cloud_is_world = False
         need_extrinsic = True
-        # D435i 640x360 Color 实测值 (rs-enumerate-devices -c),
-        # aligned_depth_to_color 的内参等于 color 内参。
-        # 换分辨率或换相机必须重新实测, 内参不对会整体投影错位。
+        # 默认为 D435i 640x360 Color 实测值; 336L 等其他相机可通过 real_fx/fy/cx/cy 覆盖。
         intrinsics = {
-            "grid_map.cx": 320.937377929688,
-            "grid_map.cy": 190.828170776367,
-            "grid_map.fx": 455.744598388672,
-            "grid_map.fy": 455.591918945312,
+            "grid_map.cx": float(LaunchConfiguration("real_cx").perform(context)),
+            "grid_map.cy": float(LaunchConfiguration("real_cy").perform(context)),
+            "grid_map.fx": float(LaunchConfiguration("real_fx").perform(context)),
+            "grid_map.fy": float(LaunchConfiguration("real_fy").perform(context)),
         }
     else:
         body_pose = "/quad_0/body_pose"
@@ -429,6 +427,11 @@ def generate_launch_description():
             DeclareLaunchArgument("geometric_perception", default_value="false"),
             DeclareLaunchArgument("geometric_camera_info", default_value="/camera/camera/color/camera_info"),
             DeclareLaunchArgument("geometric_ground_z", default_value="0.0"),
+            DeclareLaunchArgument("real_depth_topic", default_value="/camera/camera/aligned_depth_to_color/image_raw"),
+            DeclareLaunchArgument("real_cx", default_value="320.937377929688"),
+            DeclareLaunchArgument("real_cy", default_value="190.828170776367"),
+            DeclareLaunchArgument("real_fx", default_value="455.744598388672"),
+            DeclareLaunchArgument("real_fy", default_value="455.591918945312"),
             DeclareLaunchArgument("static_prior", default_value="false"),
             DeclareLaunchArgument("static_prior_topic", default_value="/cloud_obstacles"),
             DeclareLaunchArgument("static_prior_pcd", default_value=""),

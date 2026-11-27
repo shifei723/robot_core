@@ -122,9 +122,10 @@ def main():
         depth_scale_factor=1000., image_cols=depth.width, image_rows=depth.height,
         body_to_camera=transforms['depth'].ravel().tolist(),
         body_to_camera_color=transforms['color'].ravel().tolist(),
-        depth_skip_pixel=2, depth_min_value=.3, depth_max_value=5., raycast_max_length=5.,
-        time_difference=1/15., ground_height=-5., dbscan_min_points_cluster=8,
+        depth_skip_pixel=2, depth_min_value=.3, depth_max_value=4.0, raycast_max_length=4.0,
+        time_difference=1/15., ground_height=-5., dbscan_min_points_cluster=10,
         dbscan_search_range_epsilon=.2, frame_skip=3, history_size=60,
+        dynamic_velocity_threshold=.18,
         dynamic_voting_threshold=.7, dynamic_consistency_threshold=2, constrain_size=False,
         require_uv_confirmation=False, ground_filter_enabled=False,
         geometry_motion_classifier=True, semantic_assist=os.environ.get('YOLO_ASSIST', '1')=='1')

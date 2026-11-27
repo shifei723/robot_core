@@ -116,7 +116,7 @@ loc_running() {
 }
 
 # 规划器组件清单(stop/status 共用; 模式首字符用字符类包住, 防 pgrep 匹配到自己)
-NAV_COMPONENTS=(navigation_prior_map geometric_obstacles_node "scan_planner run.launch.py" scan_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
+NAV_COMPONENTS=(navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
 
 case "$1" in
 status)
@@ -141,10 +141,10 @@ status)
     done
     echo ""
     echo "=== 规划器节点状态 ==="
-    if wait_node /scan_planner_node 1; then
-        echo "  scan_planner_node 已注册"
+    if wait_node /haven_planner_node 1; then
+        echo "  haven_planner_node 已注册"
     else
-        echo "  scan_planner_node 未注册（查看 $LOG_DIR/planner.log）"
+        echo "  haven_planner_node 未注册（查看 $LOG_DIR/planner.log）"
     fi
     grep -E "goal|Goal|replan|FSM|发散|定位异常" "$LOG_DIR/planner.log" 2>/dev/null | tail -3 | sed 's/^/  /'
     exit 0
@@ -248,11 +248,11 @@ if [ "$NAVI_MODE" = "2" ]; then
     LAUNCH_ARGS+=(keypoints_file:="$KEYPOINTS_FILE")
 fi
 
-nohup ros2 launch scan_planner run.launch.py "${LAUNCH_ARGS[@]}" \
+nohup ros2 launch haven_planner run.launch.py "${LAUNCH_ARGS[@]}" \
     > "$LOG_DIR/planner.log" 2>&1 &
 
-if ! wait_node /scan_planner_node 40; then
-    echo "      [失败] scan_planner_node 未注册，查看 $LOG_DIR/planner.log"
+if ! wait_node /haven_planner_node 40; then
+    echo "      [失败] haven_planner_node 未注册，查看 $LOG_DIR/planner.log"
     exit 1
 fi
 echo "      规划器已启动"
