@@ -23,6 +23,7 @@ def main():
     args = parser.parse_args()
     calibration = json.load(open(args.calibration))
     body_imu = np.asarray(calibration['body_T_imu'], dtype=float).reshape(4, 4)
+    inv_body_imu = np.linalg.inv(body_imu)
     rclpy.init()
     node = rclpy.create_node('vins_camera_body_odometry')
     publisher = node.create_publisher(Odometry, args.output_topic, 10)
@@ -42,7 +43,7 @@ def main():
         world_imu[:3, 3] = [p.x, p.y, p.z]
         if not np.isfinite(world_imu).all() or np.linalg.norm(world_imu[:3, 3]) > 1000:
             return
-        pose = camera_pose(world_imu, body_imu)
+        pose = world_imu @ inv_body_imu
         output = Odometry()
         output.header = msg.header
         output.header.frame_id = args.world_frame

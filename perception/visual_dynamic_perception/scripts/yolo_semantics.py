@@ -2,10 +2,15 @@
 """YOLOX-tiny COCO semantic proposals; motion is decided by depth tracking, never by class."""
 import argparse
 import json
+import os
+import sys
 import time
 from pathlib import Path
 import cv2
 import numpy as np
+
+DEFAULT_HBM_MODEL = '/opt/hobot/model/s100/basic/yolo11n_detect_nashe_640x640_nv12.hbm'
+PYDEV_DEMO_ROOT = '/app/pydev_demo'
 
 COCO = ('person bicycle car motorcycle airplane bus train truck boat traffic_light fire_hydrant stop_sign parking_meter bench bird cat dog horse sheep cow elephant bear zebra giraffe backpack umbrella handbag tie suitcase frisbee skis snowboard sports_ball kite baseball_bat baseball_glove skateboard surfboard tennis_racket bottle wine_glass cup fork knife spoon bowl banana apple sandwich orange broccoli carrot hot_dog pizza donut cake chair couch potted_plant bed dining_table toilet tv laptop mouse remote keyboard cell_phone microwave oven toaster sink refrigerator book clock vase scissors teddy_bear hair_drier toothbrush').split()
 
@@ -44,6 +49,67 @@ class YOLOSemantics:
         return result
 
 
+class BPUYOLO11:
+    """Ultralytics YOLO11n inference on D-Robotics BPU via hbm_runtime."""
+
+    def __init__(self, model_path, confidence=.45, nms_thres=.45):
+        import hbm_runtime
+        if PYDEV_DEMO_ROOT not in sys.path:
+            sys.path.append(PYDEV_DEMO_ROOT)
+        import utils.preprocess_utils as preprocess
+        import utils.postprocess_utils as postprocess
+        self._preprocess = preprocess
+        self._postprocess = postprocess
+        self.model = hbm_runtime.HB_HBMRuntime(str(model_path))
+        self.model_name = self.model.model_names[0]
+        self.input_names = self.model.input_names[self.model_name]
+        self.output_names = self.model.output_names[self.model_name]
+        self.input_shapes = self.model.input_shapes[self.model_name]
+        self.output_quants = self.model.output_quants[self.model_name]
+        self.input_H = self.input_shapes[self.input_names[0]][1]
+        self.input_W = self.input_shapes[self.input_names[0]][2]
+        self.score_thres = confidence
+        self.conf_thres_raw = -np.log(1.0 / self.score_thres - 1.0)
+        self.nms_thresh = nms_thres
+        self.resize_type = 1
+        self.strides = [8, 16, 32]
+        self.anchor_sizes = [80, 40, 20]
+        self.weights_static = np.arange(16, dtype=np.float32)[np.newaxis, np.newaxis, :]
+        self.model.set_scheduling_params(priority={self.model_name: 0}, bpu_cores={self.model_name: [0]})
+
+    def infer(self, image):
+        img_h, img_w = image.shape[:2]
+        resize_img = self._preprocess.resized_image(image, self.input_W, self.input_H, self.resize_type)
+        y, uv = self._preprocess.bgr_to_nv12_planes(resize_img)
+        outputs = self.model.run({self.model_name: {self.input_names[0]: y, self.input_names[1]: uv}})[self.model_name]
+        fp32_outputs = self._postprocess.dequantize_outputs(outputs, self.output_quants)
+        all_dbboxes, all_scores, all_ids = [], [], []
+        for i, (stride, anchor_size) in enumerate(zip(self.strides, self.anchor_sizes)):
+            cls_key = self.output_names[2 * i]
+            box_key = self.output_names[2 * i + 1]
+            scores, ids, valid_indices = self._postprocess.filter_classification(fp32_outputs[cls_key], self.conf_thres_raw)
+            if len(valid_indices) == 0:
+                continue
+            dbboxes = self._postprocess.decode_boxes(fp32_outputs[box_key], valid_indices, anchor_size, stride, self.weights_static)
+            all_dbboxes.append(dbboxes)
+            all_scores.append(scores)
+            all_ids.append(ids)
+        if not all_dbboxes:
+            return []
+        dbboxes = np.concatenate(all_dbboxes, axis=0)
+        scores = np.concatenate(all_scores, axis=0)
+        ids = np.concatenate(all_ids, axis=0)
+        keep = self._postprocess.NMS(dbboxes, scores, ids, self.nms_thresh)
+        if len(keep) == 0:
+            return []
+        xyxy = self._postprocess.scale_coords_back(dbboxes[keep], img_w, img_h, self.input_W, self.input_H, self.resize_type)
+        return [
+            (max(0.0, float(b[0])), max(0.0, float(b[1])), min(float(img_w), float(b[2])), min(float(img_h), float(b[3])), int(c), float(s))
+            for b, c, s in zip(xyxy, ids[keep], scores[keep])
+            if min(float(img_w), float(b[2])) > max(0.0, float(b[0])) and min(float(img_h), float(b[3])) > max(0.0, float(b[1]))
+        ]
+
+
 def main():
     import rclpy
     from rclpy.qos import QoSProfile,ReliabilityPolicy
@@ -53,11 +119,26 @@ def main():
     from cv_bridge import CvBridge
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model',default=str(Path(__file__).resolve().parents[1]/'models/yolox_tiny.onnx'))
+    parser.add_argument('--hbm-model',default=os.environ.get('YOLO_HBM_MODEL',DEFAULT_HBM_MODEL))
     parser.add_argument('--calibration',required=True)
-    parser.add_argument('--hz',type=float,default=5.)
+    parser.add_argument('--hz',type=float,default=0.)
     args=parser.parse_args()
     cv2.setNumThreads(2)
-    detector=YOLOSemantics(args.model)
+    backend=os.environ.get('YOLO_BACKEND','auto').lower()
+    use_bpu=False
+    if backend in ('auto','bpu') and os.path.exists(args.hbm_model) and os.path.isdir(PYDEV_DEMO_ROOT):
+        try:
+            detector=BPUYOLO11(args.hbm_model)
+            model_tag='YOLO11n-BPU'
+            use_bpu=True
+        except Exception as exc:
+            if backend=='bpu':
+                raise
+            print(f'[yolo_semantics] BPU init failed ({exc}); falling back to ONNX CPU',file=sys.stderr)
+    if not use_bpu:
+        detector=YOLOSemantics(args.model)
+        model_tag='YOLOX-tiny'
+    run_hz=args.hz if args.hz>0 else (15.0 if use_bpu else 5.0)
     calibration=json.loads(Path(args.calibration).read_text())
     fx,fy,cx,cy=calibration['color_intrinsics'];k=np.array([[fx,0,cx],[0,fy,cy],[0,0,1]],float)
     maps=cv2.initUndistortRectifyMap(k,np.array(calibration['color_distortion']),None,k,tuple(calibration['color_size']),cv2.CV_32FC1)
@@ -77,8 +158,10 @@ def main():
         last[0]=stamp;start=time.monotonic()
         image=cv2.remap(bridge.imgmsg_to_cv2(msg,'bgr8'),*maps,cv2.INTER_LINEAR)
         detections=detector.infer(image)
+        person_only=os.environ.get('PERSON_ONLY','1')=='1'
         output=Detection2DArray();output.header=msg.header
         for x1,y1,x2,y2,cls,score in detections:
+            if person_only and COCO[cls]!='person':continue
             detection=Detection2D();detection.header=msg.header
             detection.bbox.center.position.x=(x1+x2)/2;detection.bbox.center.position.y=(y1+y2)/2
             detection.bbox.size_x=x2-x1;detection.bbox.size_y=y2-y1
@@ -88,10 +171,10 @@ def main():
             cv2.putText(image,f'{COCO[cls]} {score:.2f}',(int(x1),max(15,int(y1)-5)),cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),1)
         pub.publish(output)
         image_msg=bridge.cv2_to_imgmsg(image,'bgr8');image_msg.header=msg.header;overlay.publish(image_msg)
-        diagnostic=String();diagnostic.data=json.dumps(dict(model='YOLOX-tiny',detections=len(detections),inference_ms=round((time.monotonic()-start)*1000,2),input_age_ms=round(age*1000,2)))
+        diagnostic=String();diagnostic.data=json.dumps(dict(model=model_tag,detections=len(detections),inference_ms=round((time.monotonic()-start)*1000,2),input_age_ms=round(age*1000,2)))
         status.publish(diagnostic)
-    timer=node.create_timer(1/args.hz,process)
-    node.get_logger().info('YOLO semantics enabled; object class alone never declares motion')
+    timer=node.create_timer(1/run_hz,process)
+    node.get_logger().info(f'YOLO semantics enabled ({model_tag} @ {run_hz:.1f} Hz); object class alone never declares motion')
     rclpy.spin(node)
 
 

@@ -72,6 +72,7 @@ private:
   bool showAllTracksOverlay_ = false;
   bool exactDepthOdomSync_ = false;
   bool semanticAssist_ = false;
+  bool requireSemanticSupport_ = false;
   double semanticMaxAge_ = 0.35;
   vision_msgs::msg::Detection2DArray semanticResults_;
   int semanticSupport(size_t track);

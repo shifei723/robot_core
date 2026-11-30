@@ -237,6 +237,7 @@ void DynamicDetector::initParam()
     geometryMotionClassifier_ = this->declare_parameter<bool>(ns_ + ".geometry_motion_classifier", false);
     showAllTracksOverlay_ = this->declare_parameter<bool>(ns_ + ".show_all_tracks_overlay", false);
     semanticAssist_ = this->declare_parameter<bool>(ns_ + ".semantic_assist", false);
+    requireSemanticSupport_ = this->declare_parameter<bool>(ns_ + ".require_semantic_support", false);
     semanticMaxAge_ = this->declare_parameter<double>(ns_ + ".semantic_max_age", 0.35);
     exactDepthOdomSync_ = this->declare_parameter<bool>(ns_ + ".exact_depth_odom_sync", false);
     eRAcc_ = this->declare_parameter<double>(ns_ + ".e_r_acc", 0.6);
@@ -606,7 +607,9 @@ void DynamicDetector::classifyGeometryMotion() {
             // Semantics NEVER creates motion. Unknown objects remain eligible,
             // but need stronger motion evidence when a fresh semantic frame exists.
             const int support = semanticAssist_ ? semanticSupport(i) : -1;
-            if (support == 0) current.is_dynamic_candidate = current.is_dynamic_candidate &&
+            if (requireSemanticSupport_ && semanticAssist_) {
+                current.is_dynamic_candidate = current.is_dynamic_candidate && (support == 1);
+            } else if (support == 0) current.is_dynamic_candidate = current.is_dynamic_candidate &&
                 gap>=8 && displacement.norm()>=0.12 && speed>=std::max(0.30, dynaVelThresh_) &&
                 kfVelocity.norm()>=std::max(0.30, dynaVelThresh_) && agreement>0.8;
         }
@@ -813,7 +816,7 @@ void DynamicDetector::classificationCB()
 void DynamicDetector::visCB(){
     if (depthImage_.empty()) return;
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
-    if (observationAge > 0.3 || observationAge < -0.05) {
+    if (observationAge > 0.8 || observationAge < -0.05) {
         dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear();
         boxHist_.clear(); pcHist_.clear(); filters_.clear();
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
