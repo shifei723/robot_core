@@ -371,6 +371,7 @@ void DynamicDetector::depthPoseCB(
     const geometry_msgs::msg::PoseStamped::ConstSharedPtr pose)
 {
     this->depthHeader_ = img->header;
+    if (!pose->header.frame_id.empty()) this->worldFrameId_ = pose->header.frame_id;
     if (int(img->width) != imgCols_ || int(img->height) != imgRows_) {
         RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000, "Depth size differs from calibration; frame dropped");
         return;
@@ -401,6 +402,7 @@ void DynamicDetector::depthOdomCB(
     const sensor_msgs::msg::Image::ConstSharedPtr img,
     const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
+    if (!odom->header.frame_id.empty()) this->worldFrameId_ = odom->header.frame_id;
     const double gap = (double(img->header.stamp.sec)-double(depthHeader_.stamp.sec)) +
         (double(img->header.stamp.nanosec)-double(depthHeader_.stamp.nanosec))*1e-9;
     if (depthHeader_.stamp.sec != 0 && gap > 0.3) {
@@ -551,8 +553,103 @@ int DynamicDetector::semanticSupport(size_t track) {
     return 0;
 }
 
+std::vector<int> DynamicDetector::computeSemanticSupports() {
+    std::vector<int> supports(boxHist_.size(), -1);
+    if (!semanticAssist_ || observationTimes_.empty() || semanticResults_.header.frame_id.empty()) return supports;
+    const double stamp = rclcpp::Time(semanticResults_.header.stamp).seconds();
+    const double age = observationTimes_.front() - stamp;
+    if (age < -0.05 || age > semanticMaxAge_) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+            "YOLO semantic frame unavailable/stale; retaining geometry-only detection");
+        return supports;
+    }
+    size_t best = 0;
+    for (size_t k = 1; k < observationTimes_.size(); ++k)
+        if (std::abs(observationTimes_[k] - stamp) < std::abs(observationTimes_[best] - stamp)) best = k;
+    if (std::abs(observationTimes_[best] - stamp) > 0.04 ||
+        best >= positionHist_.size() || best >= orientationHist_.size()) return supports;
+
+    for (size_t track = 0; track < boxHist_.size(); ++track) {
+        if (track < pcHist_.size() && best < pcHist_[track].size() && pcHist_[track][best].size() >= 8) {
+            supports[track] = 0;
+        }
+    }
+
+    Eigen::Matrix4d worldDepth = Eigen::Matrix4d::Identity();
+    worldDepth.block<3,3>(0,0) = orientationHist_[best];
+    worldDepth.block<3,1>(0,3) = positionHist_[best];
+    const Eigen::Matrix4d colorWorld = (worldDepth * body2Cam_.inverse() * body2CamColor_).inverse();
+
+    struct Candidate {
+        size_t track;
+        int inside;
+        double ratio;
+        double fgZ;
+    };
+
+    for (const auto& detection : semanticResults_.detections) {
+        if (detection.results.empty() || detection.results.front().hypothesis.score < 0.45) continue;
+        const auto& box = detection.bbox;
+        const double insetX = 0.10 * box.size_x;
+        const double insetY = 0.10 * box.size_y;
+        const double left = box.center.position.x - box.size_x / 2. + insetX;
+        const double right = box.center.position.x + box.size_x / 2. - insetX;
+        const double top = box.center.position.y - box.size_y / 2. + insetY;
+        const double bottom = box.center.position.y + box.size_y / 2. - insetY;
+        if (right <= left || bottom <= top) continue;
+
+        std::vector<Candidate> candidates;
+        double minFgZ = std::numeric_limits<double>::infinity();
+
+        for (size_t track = 0; track < boxHist_.size(); ++track) {
+            if (supports[track] == -1) continue;
+            const auto& points = pcHist_[track][best];
+            int visible = 0, inside = 0;
+            std::vector<double> insideDepths;
+            insideDepths.reserve(points.size());
+            for (const auto& point : points) {
+                Eigen::Vector4d p = colorWorld * Eigen::Vector4d(point.x(), point.y(), point.z(), 1.);
+                if (!p.allFinite() || p.z() < 0.1) continue;
+                const double u = fxC_ * p.x() / p.z() + cxC_, v = fyC_ * p.y() / p.z() + cyC_;
+                ++visible;
+                if (u >= left && u <= right && v >= top && v <= bottom) {
+                    ++inside;
+                    insideDepths.push_back(p.z());
+                }
+            }
+            const double ratio = (visible > 0) ? double(inside) / visible : 0.0;
+            if (inside >= 8 && ratio >= 0.50) {
+                std::sort(insideDepths.begin(), insideDepths.end());
+                const double fgZ = insideDepths[size_t(0.25 * (insideDepths.size() - 1))];
+                minFgZ = std::min(minFgZ, fgZ);
+                candidates.push_back({track, inside, ratio, fgZ});
+            }
+        }
+
+        if (candidates.empty()) continue;
+        // Depth gating + 1-to-1 assignment: only the foreground cluster within 0.5m
+        // of the closest matching object receives semantic support (prevents background bleed-through).
+        size_t bestTrack = candidates.front().track;
+        int bestInside = -1;
+        double bestRatio = -1.0;
+        for (const auto& c : candidates) {
+            if (c.fgZ > minFgZ + 0.50) continue;
+            if (c.inside > bestInside || (c.inside == bestInside && c.ratio > bestRatio)) {
+                bestInside = c.inside;
+                bestRatio = c.ratio;
+                bestTrack = c.track;
+            }
+        }
+        if (bestInside >= 0) {
+            supports[bestTrack] = 1;
+        }
+    }
+    return supports;
+}
+
 void DynamicDetector::classifyGeometryMotion() {
     dynamicBBoxes_.clear();
+    const std::vector<int> semanticSupports = computeSemanticSupports();
     // Use observed surface bounds rather than nearest-surface displacement:
     // nearest neighbours on a sideways-moving flat face can remain stationary.
     auto bounds = [](const std::vector<Eigen::Vector3d>& points) {
@@ -574,7 +671,7 @@ void DynamicDetector::classifyGeometryMotion() {
         current.is_dynamic_candidate=false;
         current.is_dynamic=false;
         const int gap=std::min(8, int(pcHist_[i].size())-1);
-        if (gap>=3 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=8 && pcHist_[i][gap].size()>=8 &&
+        if (gap>=5 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=12 && pcHist_[i][gap].size()>=12 &&
             std::max({current.x_width,current.y_width,current.z_width})<3.0f) {
             // Fit all bounds in the observation window instead of differencing
             // two voxelised clouds; a single changing voxel must not flip labels.
@@ -602,11 +699,11 @@ void DynamicDetector::classifyGeometryMotion() {
             const double speed=displacement.norm()/span;
             const double normProduct=displacement.norm()*kfVelocity.norm();
             const double agreement=normProduct>1e-9 ? displacement.dot(kfVelocity)/normProduct : 0.;
-            current.is_dynamic_candidate = displacement.norm()>=0.04 && speed>=dynaVelThresh_ &&
+            current.is_dynamic_candidate = displacement.norm()>=0.08 && speed>=dynaVelThresh_ &&
                 kfVelocity.allFinite() && kfVelocity.norm()>=dynaVelThresh_ && agreement>0.5;
             // Semantics NEVER creates motion. Unknown objects remain eligible,
             // but need stronger motion evidence when a fresh semantic frame exists.
-            const int support = semanticAssist_ ? semanticSupport(i) : -1;
+            const int support = semanticAssist_ ? semanticSupports[i] : -1;
             if (requireSemanticSupport_ && semanticAssist_) {
                 current.is_dynamic_candidate = current.is_dynamic_candidate && (support == 1);
             } else if (support == 0) current.is_dynamic_candidate = current.is_dynamic_candidate &&
@@ -1711,7 +1808,7 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
     // visualization using bounding boxes 
     visualization_msgs::msg::Marker line;
     visualization_msgs::msg::MarkerArray lines;
-    line.header.frame_id = "map";
+    line.header.frame_id = this->worldFrameId_;
     line.header.stamp = this->depthHeader_.stamp;
     line.type = visualization_msgs::msg::Marker::LINE_LIST;
     line.action = visualization_msgs::msg::Marker::ADD;
@@ -2055,7 +2152,7 @@ void DynamicDetector::publishPoints(const std::vector<Eigen::Vector3d>& points, 
     cloud.width = cloud.points.size();
     cloud.height = 1; // FIX THAT
     cloud.is_dense = true;
-    cloud.header.frame_id = "map"; // FIX THAT
+    cloud.header.frame_id = this->worldFrameId_; // FIX THAT
 
     sensor_msgs::msg::PointCloud2 cloudMsg;
     pcl::toROSMsg(cloud, cloudMsg);
@@ -2074,7 +2171,7 @@ void DynamicDetector::publishHistoryTraj(){
     int countMarker = 0;
     for (size_t i=0; i<this->boxHist_.size(); ++i){
         visualization_msgs::msg::Marker traj;
-        traj.header.frame_id = "map"; // FIX THAT
+        traj.header.frame_id = this->worldFrameId_; // FIX THAT
         traj.header.stamp = this->now();
         traj.ns = "dynamic_detector";
         traj.id = countMarker;
@@ -2107,7 +2204,7 @@ void DynamicDetector::publishVelVis(){ // publish velocities for all tracked obj
     int countMarker = 0;
     for (size_t i=0; i<this->trackedBBoxes_.size(); ++i){
         visualization_msgs::msg::Marker velMarker;
-        velMarker.header.frame_id = "map"; // FIX THAT
+        velMarker.header.frame_id = this->worldFrameId_; // FIX THAT
         velMarker.header.stamp = this->now();
         velMarker.ns = "dynamic_detector";
         velMarker.id =  countMarker;

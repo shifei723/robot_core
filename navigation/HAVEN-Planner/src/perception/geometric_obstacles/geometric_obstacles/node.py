@@ -16,6 +16,7 @@ from geometric_obstacles.online_background import BackgroundConfig, OnlineBackgr
 from sensor_msgs.msg import Image, CameraInfo, PointCloud2, PointField
 from nav_msgs.msg import Odometry
 from visualization_msgs.msg import Marker, MarkerArray
+from vision_msgs.msg import Detection2DArray
 from haven_planner_msgs.msg import DynamicObstacle, DynamicObstacleArray
 from tf2_ros import Buffer, TransformListener
 from cv_bridge import CvBridge
@@ -38,6 +39,13 @@ class GeometricObstacles(Node):
         self.prior_distance = param('static_prior_match_distance',.10)
         self.prior_radius = param('static_prior_local_radius',8.)
         self.online_enabled = param('online_background_enabled',True)
+        self.semantic_assist = bool(param('semantic_assist', False))
+        self.require_semantic_support = bool(param('require_semantic_support', False))
+        self.semantic_topic = str(param('semantic_topic', '/detection/semantic_boxes'))
+        self.semantic_max_age = float(param('semantic_max_age', 0.8))
+        self.semantic_min_score = float(param('semantic_min_score', 0.45))
+        self.semantic_min_overlap = float(param('semantic_min_overlap', 0.25))
+        self.semantic_msg = None
         self.online = OnlineBackground(BackgroundConfig(**{k:param('online_'+k,v) for k,v in vars(BackgroundConfig()).items()}))
         self.prior = None; self.prior_frame = ''; self.prior_transform = None
         self.last_prior_publish = -1.; self.prior_stats = {}
@@ -64,6 +72,8 @@ class GeometricObstacles(Node):
                            for s in ('dynamic', 'static', 'unknown')}
         self.create_subscription(CameraInfo, param('camera_info_topic', '/camera/camera/color/camera_info'), self.on_info, qos_profile_sensor_data)
         self.create_subscription(Image, param('depth_topic', '/camera/camera/aligned_depth_to_color/image_raw'), self.on_depth, qos_profile_sensor_data)
+        if self.semantic_assist:
+            self.create_subscription(Detection2DArray, self.semantic_topic, self.on_semantic, 10)
         self.create_timer(.02, self.process)
         self.create_timer(.1, self.watchdog)
 
@@ -136,6 +146,29 @@ class GeometricObstacles(Node):
 
     def on_info(self, msg): self.info = msg
     def on_depth(self, msg): self.pending = msg  # Latest only; never build a latency queue.
+    def on_semantic(self, msg): self.semantic_msg = msg
+
+    def has_semantic_support(self, track, stamp_sec):
+        if not self.semantic_assist or self.semantic_msg is None:
+            return None
+        sem_sec = self.semantic_msg.header.stamp.sec + self.semantic_msg.header.stamp.nanosec * 1e-9
+        if abs(stamp_sec - sem_sec) > self.semantic_max_age:
+            return None
+        if len(track.pixels) == 0:
+            return False
+        u = track.pixels[:, 1]
+        v = track.pixels[:, 0]
+        for det in self.semantic_msg.detections:
+            if not det.results or det.results[0].hypothesis.score < self.semantic_min_score:
+                continue
+            cx = det.bbox.center.position.x
+            cy = det.bbox.center.position.y
+            hx = det.bbox.size_x * 0.5
+            hy = det.bbox.size_y * 0.5
+            inside = np.count_nonzero((u >= cx - hx) & (u <= cx + hx) & (v >= cy - hy) & (v <= cy + hy))
+            if inside >= 3 and (inside / len(u)) >= self.semantic_min_overlap:
+                return True
+        return False
 
     def unhealthy(self, reason):
         msg = DynamicObstacleArray()
@@ -235,10 +268,15 @@ class GeometricObstacles(Node):
         out.status = ('unknown regions' if unknown_regions else ('coasting predictions' if coasting else 'ok')) if healthy else 'invalid track prediction'
         mask = np.zeros(depth.shape,np.uint8); unknown = np.zeros_like(mask)
         markers = MarkerArray(); clear = Marker(); clear.action = Marker.DELETEALL; markers.markers.append(clear)
+        stamp_sec = source.header.stamp.sec + source.header.stamp.nanosec * 1e-9
         for t in self.tracker.tracks.values():
-            if t.state == 'dynamic' and t.observed: mask[t.pixels[:,0],t.pixels[:,1]] = 1
-            elif t.state == 'tentative' and t.observed: unknown[t.pixels[:,0],t.pixels[:,1]] = 1
-            if t.observed and t.state != 'static' and len(t.pixels):
+            effective_state = t.state
+            if self.semantic_assist and self.require_semantic_support and t.observed and t.state == 'dynamic':
+                if self.has_semantic_support(t, stamp_sec) is False:
+                    effective_state = 'static'
+            if effective_state == 'dynamic' and t.observed: mask[t.pixels[:,0],t.pixels[:,1]] = 1
+            elif effective_state == 'tentative' and t.observed: unknown[t.pixels[:,0],t.pixels[:,1]] = 1
+            if t.observed and effective_state != 'static' and len(t.pixels):
                 # Clustering excludes the floor band. Mask the object's contact
                 # band too, or its moving feet/bottom leave a permanent low wall.
                 # This only omits rays: it never declares hidden ground free.
@@ -249,10 +287,10 @@ class GeometricObstacles(Node):
                 if np.any(visible):
                     rows = np.asarray(info.k).reshape(3,3)[1,1]*optical[visible,1]/optical[visible,2]+info.k[5]
                     bottom = min(depth.shape[0],int(np.ceil(rows.max()))+self.cfg.stride+1)
-                    target_mask = mask if t.state == 'dynamic' else unknown
+                    target_mask = mask if effective_state == 'dynamic' else unknown
                     extend_contact_mask(target_mask,t.pixels,bottom)
             # Confident stationary clusters remain solely in the static map.
-            if t.state == 'static' and t.observed: continue
+            if effective_state == 'static' and t.observed: continue
             regions=[('obstacle_'+str(t.id),t.x[:2],t.radius,t.P)]
             if t.unknown and t.unknown_cells is not None:
                 regions=[('obstacle_'+str(t.id)+'_u_'+str(ix)+'_'+str(iy),centre,
@@ -260,7 +298,7 @@ class GeometricObstacles(Node):
                     for (ix,iy),centre in t.unknown_cells.items()]
             for identity,centre,radius,covariance in regions:
                 item = DynamicObstacle(); item.id = identity
-                item.state = item.UNKNOWN if t.unknown else item.COASTING if not t.observed else (item.DYNAMIC if t.state == 'dynamic' else item.TENTATIVE)
+                item.state = item.UNKNOWN if t.unknown else item.COASTING if not t.observed else (item.DYNAMIC if effective_state == 'dynamic' else item.TENTATIVE)
                 item.observed = t.observed
                 item.last_observed = Time(seconds=t.last_seen).to_msg()
                 item.position.x,item.position.y,item.position.z = float(centre[0]),float(centre[1]),float(t.z)
@@ -270,7 +308,7 @@ class GeometricObstacles(Node):
                 m = Marker(); m.header = out.header; m.ns = 'unknown_regions' if t.unknown else 'tracked_obstacles'; m.id = len(markers.markers)
                 m.type = Marker.CYLINDER; m.action = Marker.ADD; m.pose.position = item.position; m.pose.orientation.w = 1.
                 m.scale.x=m.scale.y=2*(radius+3*np.sqrt(max(covariance[0,0],covariance[1,1])) if t.unknown else radius);m.scale.z=.5
-                m.color.r=1.;m.color.g=.8 if t.unknown else (.5 if t.state=='tentative' else 0.);m.color.a=.6
+                m.color.r=1.;m.color.g=.8 if t.unknown else (.5 if effective_state=='tentative' else 0.);m.color.a=.6
                 markers.markers.append(m)
         self.array_pub.publish(out); self.marker_pub.publish(markers)
         # 65535 means OMIT THIS RAY, never free space. Dilation covers stride gaps.

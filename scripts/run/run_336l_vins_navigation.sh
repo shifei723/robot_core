@@ -31,8 +31,15 @@ NAVI_MODE=${NAVI_MODE:-1}
 CONTROLLER_MODE=${CONTROLLER_MODE:-closed_loop}
 USE_GPU=${USE_GPU:-false}
 
-# 336L 默认开启几何动态障碍物感知（可设 GEOMETRIC_PERCEPTION=false 关闭）
-GEOMETRIC_PERCEPTION=${GEOMETRIC_PERCEPTION:-true}
+# 336L 默认使用 onboard_detector + BPU YOLO11n + FRS 桥接（可设 ONBOARD_DETECTOR=false 切回 geometric_obstacles）
+ONBOARD_DETECTOR=${ONBOARD_DETECTOR:-true}
+if [ "$ONBOARD_DETECTOR" = "true" ]; then
+    GEOMETRIC_PERCEPTION=${GEOMETRIC_PERCEPTION:-false}
+else
+    GEOMETRIC_PERCEPTION=${GEOMETRIC_PERCEPTION:-true}
+fi
+YOLO_ASSIST=${YOLO_ASSIST:-1}
+PERSON_ONLY=${PERSON_ONLY:-1}
 GEOMETRIC_GROUND_Z=${GEOMETRIC_GROUND_Z:-0.0}
 STATIC_PRIOR=${STATIC_PRIOR:-false}
 STATIC_PRIOR_TOPIC=${STATIC_PRIOR_TOPIC:-/cloud_obstacles}
@@ -40,13 +47,23 @@ STATIC_PRIOR_PCD=${STATIC_PRIOR_PCD:-}
 STATIC_PRIOR_FRAME=${STATIC_PRIOR_FRAME:-map}
 STATIC_PRIOR_MATCH_DISTANCE=${STATIC_PRIOR_MATCH_DISTANCE:-0.10}
 
-# 336L 640x480 Color 对齐深度内参 (来自 calibration.json)
+# 336L 深度内参: 默认 DEPTH_REGISTRATION=false 使用未对齐原始深度 640x400；若设 DEPTH_REGISTRATION=true 则用 Color 640x480 内参
+DEPTH_REGISTRATION=${DEPTH_REGISTRATION:-false}
+export DEPTH_REGISTRATION
 REAL_DEPTH_TOPIC=${REAL_DEPTH_TOPIC:-/camera/depth/image_raw}
-REAL_CAMERA_INFO=${REAL_CAMERA_INFO:-/camera/color/camera_info}
-REAL_FX=${REAL_FX:-369.56494140625}
-REAL_FY=${REAL_FY:-369.7096862792969}
-REAL_CX=${REAL_CX:-321.9974670410156}
-REAL_CY=${REAL_CY:-240.68682861328125}
+if [ "$DEPTH_REGISTRATION" = "true" ]; then
+    REAL_CAMERA_INFO=${REAL_CAMERA_INFO:-/camera/color/camera_info}
+    REAL_FX=${REAL_FX:-369.56494140625}
+    REAL_FY=${REAL_FY:-369.7096862792969}
+    REAL_CX=${REAL_CX:-321.9974670410156}
+    REAL_CY=${REAL_CY:-240.68682861328125}
+else
+    REAL_CAMERA_INFO=${REAL_CAMERA_INFO:-/camera/depth/camera_info}
+    REAL_FX=${REAL_FX:-311.70135498046875}
+    REAL_FY=${REAL_FY:-311.70135498046875}
+    REAL_CX=${REAL_CX:-320.5}
+    REAL_CY=${REAL_CY:-198.0}
+fi
 
 REAL_MAX_VEL=${REAL_MAX_VEL:-0.3}
 REAL_MAX_ACC=${REAL_MAX_ACC:-0.3}
@@ -57,6 +74,13 @@ export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libusb-1.0.so.0
 
 need_source() {
     source "/opt/ros/${ROS_DISTRO:-humble}/setup.bash"
+    _VP_DEPS="$ROBOT_CORE/perception/visual_dynamic_perception/.deps"
+    if [ -d "$_VP_DEPS" ]; then
+        _VP_PY_VER="$(/usr/bin/python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "3.10")"
+        export AMENT_PREFIX_PATH="$_VP_DEPS/opt/ros/${ROS_DISTRO:-humble}:${AMENT_PREFIX_PATH:-}"
+        export LD_LIBRARY_PATH="$_VP_DEPS/lib:$_VP_DEPS/opt/ros/${ROS_DISTRO:-humble}/lib:${LD_LIBRARY_PATH:-}"
+        export PYTHONPATH="$_VP_DEPS/opt/ros/${ROS_DISTRO:-humble}/lib/python${_VP_PY_VER}/site-packages:${PYTHONPATH:-}"
+    fi
     if [ -f "$WS_NAV/setup.bash" ]; then
         source "$WS_NAV/setup.bash"
     else
@@ -97,7 +121,7 @@ loc_running() {
     ros2 topic list 2>/dev/null | grep -qx "$ODOM_BASE_TOPIC"
 }
 
-NAV_COMPONENTS=(navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
+NAV_COMPONENTS=(yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
 
 case "$1" in
 status)
@@ -175,7 +199,47 @@ if ! wait_topic "$ODOM_BASE_TOPIC" 30; then
     exit 1
 fi
 
-echo "[2/2] 启动 HAVEN-Planner (is_real_world:=true, 336L 内参/话题)..."
+_SEMANTIC_ASSIST=false
+_REQUIRE_SEMANTIC=false
+_CALIB_JSON="$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336l/calibration.json"
+_DETECTOR_YAML_SRC="$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336l/detector.yaml"
+_DETECTOR_BIN="$ROBOT_CORE/install/ws_perception/onboard_detector/lib/onboard_detector/detector_node"
+if { [ "$ONBOARD_DETECTOR" = "true" ] || [ "$GEOMETRIC_PERCEPTION" = "true" ]; } && [ "$YOLO_ASSIST" = "1" ] && [ -f "$_CALIB_JSON" ]; then
+    echo "[1b/2] 启动 BPU YOLO11n 语义辅助 (PERSON_ONLY=$PERSON_ONLY)..."
+    PERSON_ONLY="$PERSON_ONLY" nohup /usr/bin/python3 \
+        "$ROBOT_CORE/perception/visual_dynamic_perception/scripts/yolo_semantics.py" \
+        --calibration "$_CALIB_JSON" \
+        > "$LOG_DIR/yolo.log" 2>&1 &
+    _SEMANTIC_ASSIST=true
+    if [ "$PERSON_ONLY" = "1" ]; then
+        _REQUIRE_SEMANTIC=true
+    fi
+fi
+
+if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECTOR_YAML_SRC" ]; then
+    echo "[1c/2] 启动 onboard_detector + FRS 桥接 (/odometry_base -> /dynamic_obstacles/tracks)..."
+    /usr/bin/python3 - "$_DETECTOR_YAML_SRC" "$LOG_DIR/detector.yaml" "$_SEMANTIC_ASSIST" "$_REQUIRE_SEMANTIC" "$DEPTH_REGISTRATION" <<'PY'
+import sys, yaml
+src, dst, sem, req, reg = sys.argv[1], sys.argv[2], sys.argv[3] == 'true', sys.argv[4] == 'true', sys.argv[5] == 'true'
+cfg = yaml.safe_load(open(src))
+p = cfg['/dynamic_detector']['ros__parameters']['onboard_detector']
+p['odom_topic'] = '/odometry_base'
+if reg:
+    p['image_cols'] = 640
+    p['image_rows'] = 480
+    p['depth_intrinsics'] = list(p['color_intrinsics'])
+    p['body_to_camera'] = list(p['body_to_camera_color'])
+p['semantic_assist'] = sem
+p['require_semantic_support'] = req
+open(dst, 'w').write(yaml.safe_dump(cfg, sort_keys=False))
+PY
+    nohup "$_DETECTOR_BIN" --ros-args --params-file "$LOG_DIR/detector.yaml" \
+        > "$LOG_DIR/detector.log" 2>&1 &
+    nohup /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" \
+        > "$LOG_DIR/frs_bridge.log" 2>&1 &
+fi
+
+echo "[2/2] 启动 HAVEN-Planner (is_real_world:=true, 336L 内参/话题, BPU_YOLO=$_SEMANTIC_ASSIST)..."
 LAUNCH_ARGS=(
     is_real_world:=true
     robot_model:="$ROBOT_MODEL"
@@ -186,6 +250,8 @@ LAUNCH_ARGS=(
     geometric_perception:="$GEOMETRIC_PERCEPTION"
     geometric_camera_info:="$REAL_CAMERA_INFO"
     geometric_ground_z:="$GEOMETRIC_GROUND_Z"
+    geometric_semantic_assist:="$_SEMANTIC_ASSIST"
+    geometric_require_semantic_support:="$_REQUIRE_SEMANTIC"
     real_depth_topic:="$REAL_DEPTH_TOPIC"
     real_fx:="$REAL_FX"
     real_fy:="$REAL_FY"
@@ -202,6 +268,9 @@ LAUNCH_ARGS=(
 )
 if [ -n "$STATIC_PRIOR_PCD" ]; then
     LAUNCH_ARGS+=(static_prior_pcd:="$STATIC_PRIOR_PCD")
+fi
+if [ "$ONBOARD_DETECTOR" = "true" ]; then
+    LAUNCH_ARGS+=(dynamic_prediction:=frs)
 fi
 if [ "$NAVI_MODE" = "2" ]; then
     if [ -z "$KEYPOINTS_FILE" ] || [ ! -f "$KEYPOINTS_FILE" ]; then

@@ -76,7 +76,9 @@ private:
   double semanticMaxAge_ = 0.35;
   vision_msgs::msg::Detection2DArray semanticResults_;
   int semanticSupport(size_t track);
+  std::vector<int> computeSemanticSupports();
   int nextTrackId_ = 0;
+  std::string worldFrameId_ = "map";
   double yoloOverwriteDistance_;
 
   int histSize_;

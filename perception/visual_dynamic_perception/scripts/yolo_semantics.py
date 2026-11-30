@@ -138,7 +138,8 @@ def main():
     if not use_bpu:
         detector=YOLOSemantics(args.model)
         model_tag='YOLOX-tiny'
-    run_hz=args.hz if args.hz>0 else (15.0 if use_bpu else 5.0)
+    run_hz=args.hz if args.hz>0 else (10.0 if use_bpu else 5.0)
+    undistort=os.environ.get('YOLO_UNDISTORT','0')=='1'
     calibration=json.loads(Path(args.calibration).read_text())
     fx,fy,cx,cy=calibration['color_intrinsics'];k=np.array([[fx,0,cx],[0,fy,cy],[0,0,1]],float)
     maps=cv2.initUndistortRectifyMap(k,np.array(calibration['color_distortion']),None,k,tuple(calibration['color_size']),cv2.CV_32FC1)
@@ -154,11 +155,13 @@ def main():
         stamp=(msg.header.stamp.sec,msg.header.stamp.nanosec)
         if stamp==last[0]:return
         age=node.get_clock().now().nanoseconds*1e-9-(stamp[0]+stamp[1]*1e-9)
-        if age<-.05 or age>.15:return
+        if age<-.05 or age>.5:return
         last[0]=stamp;start=time.monotonic()
-        image=cv2.remap(bridge.imgmsg_to_cv2(msg,'bgr8'),*maps,cv2.INTER_LINEAR)
+        raw_img=bridge.imgmsg_to_cv2(msg,'bgr8')
+        image=cv2.remap(raw_img,*maps,cv2.INTER_LINEAR) if undistort else raw_img
         detections=detector.infer(image)
         person_only=os.environ.get('PERSON_ONLY','1')=='1'
+        draw_overlay=overlay.get_subscription_count()>0
         output=Detection2DArray();output.header=msg.header
         for x1,y1,x2,y2,cls,score in detections:
             if person_only and COCO[cls]!='person':continue
@@ -167,10 +170,12 @@ def main():
             detection.bbox.size_x=x2-x1;detection.bbox.size_y=y2-y1
             hypothesis=ObjectHypothesisWithPose();hypothesis.hypothesis.class_id=COCO[cls];hypothesis.hypothesis.score=score
             detection.results=[hypothesis];output.detections.append(detection)
-            cv2.rectangle(image,(int(x1),int(y1)),(int(x2),int(y2)),(0,200,255),2)
-            cv2.putText(image,f'{COCO[cls]} {score:.2f}',(int(x1),max(15,int(y1)-5)),cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),1)
+            if draw_overlay:
+                cv2.rectangle(image,(int(x1),int(y1)),(int(x2),int(y2)),(0,200,255),2)
+                cv2.putText(image,f'{COCO[cls]} {score:.2f}',(int(x1),max(15,int(y1)-5)),cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),1)
         pub.publish(output)
-        image_msg=bridge.cv2_to_imgmsg(image,'bgr8');image_msg.header=msg.header;overlay.publish(image_msg)
+        if draw_overlay:
+            image_msg=bridge.cv2_to_imgmsg(image,'bgr8');image_msg.header=msg.header;overlay.publish(image_msg)
         diagnostic=String();diagnostic.data=json.dumps(dict(model=model_tag,detections=len(detections),inference_ms=round((time.monotonic()-start)*1000,2),input_age_ms=round(age*1000,2)))
         status.publish(diagnostic)
     timer=node.create_timer(1/run_hz,process)

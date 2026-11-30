@@ -263,7 +263,11 @@ def _setup(context):
                 "depth_topic": raw_depth,
                 "camera_info_topic": LaunchConfiguration("geometric_camera_info").perform(context),
                 "ground_z": float(LaunchConfiguration("geometric_ground_z").perform(context)),
+                "semantic_assist": _as_bool(LaunchConfiguration("geometric_semantic_assist").perform(context)),
+                "require_semantic_support": _as_bool(LaunchConfiguration("geometric_require_semantic_support").perform(context)),
             }]))
+    elif LaunchConfiguration("dynamic_prediction").perform(context) == "frs":
+        controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 3.0, "dynamic_input": "array", "dynamic_prediction": "frs"})
     if controller_mode == "open_loop":
         actions.append(
             Node(
@@ -427,6 +431,8 @@ def generate_launch_description():
             DeclareLaunchArgument("geometric_perception", default_value="false"),
             DeclareLaunchArgument("geometric_camera_info", default_value="/camera/camera/color/camera_info"),
             DeclareLaunchArgument("geometric_ground_z", default_value="0.0"),
+            DeclareLaunchArgument("geometric_semantic_assist", default_value="false"),
+            DeclareLaunchArgument("geometric_require_semantic_support", default_value="false"),
             DeclareLaunchArgument("real_depth_topic", default_value="/camera/camera/aligned_depth_to_color/image_raw"),
             DeclareLaunchArgument("real_cx", default_value="320.937377929688"),
             DeclareLaunchArgument("real_cy", default_value="190.828170776367"),

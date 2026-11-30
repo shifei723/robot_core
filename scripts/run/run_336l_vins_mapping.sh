@@ -23,12 +23,19 @@ VINS_SRC_CFG=${VINS_CONFIG:-$ROBOT_CORE/perception/visual_dynamic_perception/run
 RVIZ_CFG=${RVIZ_CFG:-$MAP_DIR/vins_map.rviz}
 CAMERA_SERIAL=${CAMERA_SERIAL:-CPC87630003A}
 ENABLE_LASER=${ENABLE_LASER:-true}
+DEPTH_REGISTRATION=${DEPTH_REGISTRATION:-false}
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libusb-1.0.so.0
 
 CAM_NS=/camera
-RGB_TOPIC=$CAM_NS/color/image_raw
+if [ "$DEPTH_REGISTRATION" = "true" ]; then
+    RGB_TOPIC=$CAM_NS/color/image_raw
+    INFO_TOPIC=$CAM_NS/color/camera_info
+else
+    # 未对齐原始深度(640x400)与 left_ir(640x400) 天然硬件对齐，无需 SW 对齐开销
+    RGB_TOPIC=$CAM_NS/left_ir/image_raw
+    INFO_TOPIC=$CAM_NS/left_ir/camera_info
+fi
 DEPTH_TOPIC=$CAM_NS/depth/image_raw
-INFO_TOPIC=$CAM_NS/color/camera_info
 IR1_TOPIC=$CAM_NS/left_ir/image_raw
 IMU_RAW_TOPIC=$CAM_NS/gyro_accel/sample
 ODOM_TOPIC=/odometry
@@ -187,6 +194,10 @@ cp -f "$(dirname "$VINS_SRC_CFG")/left.yaml" "$(dirname "$VINS_SRC_CFG")/right.y
 sed -e 's/^world_frame_id:.*/world_frame_id: world/' \
     -e 's/^body_frame_id:.*/body_frame_id: body/' \
     -e 's/^estimate_td:.*/estimate_td: 1/' \
+    -e 's/^show_track:.*/show_track: 0/' \
+    -e 's/^max_cnt:.*/max_cnt: 100/' \
+    -e 's/^freq:.*/freq: 20/' \
+    -e 's/^max_num_iterations:.*/max_num_iterations: 6/' \
     "$VINS_SRC_CFG" > "$VINS_RUNTIME_DIR/vins.yaml"
 VINS_CONFIG="$VINS_RUNTIME_DIR/vins.yaml"
 
@@ -203,12 +214,13 @@ pkill -9 -f "orbbec_camera|camera_container" 2>/dev/null
 wait_gone "camera_container" 5
 nohup ros2 launch orbbec_camera gemini_330_series.launch.py \
     camera_name:=camera serial_number:="$CAMERA_SERIAL" \
-    depth_registration:=true align_mode:=SW \
+    depth_registration:="$DEPTH_REGISTRATION" align_mode:=SW \
     depth_width:=640 depth_height:=400 depth_fps:=30 \
     left_ir_width:=640 left_ir_height:=400 left_ir_fps:=30 enable_left_ir:=true \
     right_ir_width:=640 right_ir_height:=400 right_ir_fps:=30 enable_right_ir:=true \
-    enable_color:=true color_width:=640 color_height:=480 color_fps:=30 \
+    enable_color:=true color_width:=640 color_height:=480 color_fps:=15 \
     enable_accel:=true enable_gyro:=true enable_sync_output_accel_gyro:=true \
+    enable_point_cloud:=false \
     enable_laser:="$ENABLE_LASER" \
     > "$LOG_DIR/camera.log" 2>&1 &
 

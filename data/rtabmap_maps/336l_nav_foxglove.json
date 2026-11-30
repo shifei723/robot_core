@@ -118,11 +118,17 @@
         "/onboard_detector/dynamic_bboxes": {
           "visible": true
         },
+        "/onboard_detector/dynamic_velocity_markers": {
+          "visible": true
+        },
         "/onboard_detector/dynamic_point_cloud": {
           "visible": true,
           "pointSize": 5,
           "colorMode": "flat",
           "color": "#ff4343"
+        },
+        "/planning/frs_markers": {
+          "visible": true
         },
         "/camera/depth/points": {
           "visible": false,
@@ -136,6 +142,11 @@
     "Image!camera336l": {
       "imageMode": {
         "imageTopic": "/camera/color/image_raw/compressed"
+      }
+    },
+    "Image!yolo336l": {
+      "imageMode": {
+        "imageTopic": "/detection/semantic_image"
       }
     },
     "RawMessages!cmdVel": {
@@ -160,14 +171,14 @@
     "first": "3D!main336l",
     "second": {
       "direction": "column",
-      "first": "Image!camera336l",
+      "first": "Image!yolo336l",
       "second": {
         "direction": "column",
-        "first": "RawMessages!cmdVel",
-        "second": "RawMessages!dynamicStats",
-        "splitPercentage": 50
+        "first": "Image!camera336l",
+        "second": "RawMessages!cmdVel",
+        "splitPercentage": 60
       },
-      "splitPercentage": 55
+      "splitPercentage": 45
     },
     "splitPercentage": 68
   }

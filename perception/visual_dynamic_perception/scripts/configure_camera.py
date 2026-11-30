@@ -123,14 +123,15 @@ def main():
         body_to_camera=transforms['depth'].ravel().tolist(),
         body_to_camera_color=transforms['color'].ravel().tolist(),
         depth_skip_pixel=2, depth_min_value=.3, depth_max_value=4.0, raycast_max_length=4.0,
-        time_difference=0.1, ground_height=-5., dbscan_min_points_cluster=10,
-        dbscan_search_range_epsilon=.2, frame_skip=3, history_size=60,
-        kalman_filter_averaging_frames=5,
-        dynamic_velocity_threshold=.14,
+        time_difference=0.1, ground_height=-5., voxel_occupied_thresh=5, dbscan_min_points_cluster=15,
+        dbscan_search_range_epsilon=.30, frame_skip=3, history_size=60,
+        filtering_BBox_IOU_threshold=.01,
+        kalman_filter_averaging_frames=3,
+        dynamic_velocity_threshold=.10,
         dynamic_voting_threshold=.7, dynamic_consistency_threshold=2, constrain_size=False,
         require_uv_confirmation=False, ground_filter_enabled=False,
         geometry_motion_classifier=True, semantic_assist=os.environ.get('YOLO_ASSIST', '1')=='1',
-        semantic_max_age=0.8,
+        semantic_max_age=0.35,
         require_semantic_support=(os.environ.get('PERSON_ONLY', '1')=='1' and os.environ.get('YOLO_ASSIST', '1')=='1'))
     params['exact_depth_odom_sync'] = args.localization_mode=='rgbd'
     (args.output/'detector.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False))

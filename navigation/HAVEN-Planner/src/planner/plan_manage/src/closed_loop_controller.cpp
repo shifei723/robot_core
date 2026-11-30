@@ -16,6 +16,7 @@
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include "plan_manage/height_safety.hpp"
@@ -130,6 +131,7 @@ public:
        !std::isfinite(active_escape_.config.max_speed) || active_escape_.config.max_speed<=0.)
       throw std::invalid_argument("invalid active escape horizon/speed");
     dynamic_log_=create_publisher<std_msgs::msg::String>("dynamic_navigation/decision",10);
+    frs_marker_pub_=create_publisher<visualization_msgs::msg::MarkerArray>("/planning/frs_markers",10);
     if(dynamic_mode_!="off" && dynamic_input_=="array") {
       obstacle_sub_=create_subscription<haven_planner_msgs::msg::DynamicObstacleArray>("/dynamic_obstacles/tracks",10,
         [this](haven_planner_msgs::msg::DynamicObstacleArray::ConstSharedPtr msg) {
@@ -144,6 +146,29 @@ public:
           obstacle_tracks_.accept(rclcpp::Time(msg->header.stamp).seconds(),msg->epoch,
             msg->healthy && msg->header.frame_id=="world",samples,now().seconds(),
             height_safety_enabled_?.43:get_parameter("static_body_radius").as_double()+std::abs(get_parameter("static_body_offset").as_double()),dynamic_safety_margin_);
+          visualization_msgs::msg::MarkerArray frs_markers;
+          visualization_msgs::msg::Marker clear;
+          clear.header.stamp=now(); clear.header.frame_id="world"; clear.action=visualization_msgs::msg::Marker::DELETEALL;
+          frs_markers.markers.push_back(clear);
+          const double t_now=now().seconds();
+          for(const auto& tr:obstacle_tracks_.bank.views(t_now)) {
+            for(int k=0;k<=6;++k) {
+              const double dt=0.5*k;
+              if(dt>dynamic_horizon_) break;
+              const auto b=tr.track->predict(tr.age+dt,"frs");
+              visualization_msgs::msg::Marker m;
+              m.header.stamp=clear.header.stamp; m.header.frame_id="world";
+              m.ns="frs_reachable_set"; m.id=static_cast<int>(frs_markers.markers.size());
+              m.type=visualization_msgs::msg::Marker::CYLINDER;
+              m.action=visualization_msgs::msg::Marker::ADD;
+              m.pose.position.x=b.center.x(); m.pose.position.y=b.center.y(); m.pose.position.z=0.15;
+              m.pose.orientation.w=1.0;
+              m.scale.x=std::max(0.1,2.0*b.half.x()); m.scale.y=std::max(0.1,2.0*b.half.y()); m.scale.z=0.05;
+              m.color.r=1.0f; m.color.g=0.55f; m.color.b=0.0f; m.color.a=static_cast<float>(std::max(0.12,0.45-0.05*k));
+              frs_markers.markers.push_back(m);
+            }
+          }
+          frs_marker_pub_->publish(frs_markers);
         });
     }
     if(dynamic_mode_!="off" && dynamic_input_=="legacy") {
@@ -986,6 +1011,7 @@ private:
   rclcpp::Time odom_time_{0,0,RCL_ROS_TIME},map_time_{0,0,RCL_ROS_TIME},cloud_time_{0,0,RCL_ROS_TIME};
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr map_sub_,cloud_sub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr frs_marker_pub_;
   bool receive_traj_{false};
   bool have_odom_{false};
   std::vector<UniformBspline> traj_;
