@@ -253,7 +253,7 @@ def _setup(context):
                 "publish_rate":0.2,"downsample_res":0.05}],
                 remappings=[("global_cloud",prior_topic)]))
         mode = LaunchConfiguration("dynamic_prediction").perform(context)
-        controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 3.0, "dynamic_input": "array", "dynamic_prediction": "frs" if mode == "off" else mode,
+        controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 1.5, "dynamic_input": "array", "dynamic_prediction": "frs" if mode == "off" else mode,
                                      "height_safety_enabled": True, "static_prior_required": prior_enabled})
         actions.append(Node(package="geometric_obstacles", executable="geometric_obstacles_node",
             name="geometric_obstacles", output="screen", parameters=[common, {
@@ -267,7 +267,7 @@ def _setup(context):
                 "require_semantic_support": _as_bool(LaunchConfiguration("geometric_require_semantic_support").perform(context)),
             }]))
     elif LaunchConfiguration("dynamic_prediction").perform(context) == "frs":
-        controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 3.0, "dynamic_input": "array", "dynamic_prediction": "frs"})
+        controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 1.5, "dynamic_input": "array", "dynamic_prediction": "frs"})
     if controller_mode == "open_loop":
         actions.append(
             Node(

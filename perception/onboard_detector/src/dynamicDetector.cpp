@@ -558,15 +558,15 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
     if (!semanticAssist_ || observationTimes_.empty() || semanticResults_.header.frame_id.empty()) return supports;
     const double stamp = rclcpp::Time(semanticResults_.header.stamp).seconds();
     const double age = observationTimes_.front() - stamp;
-    if (age < -0.05 || age > semanticMaxAge_) {
+    if (age < -0.35 || age > semanticMaxAge_) {
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
-            "YOLO semantic frame unavailable/stale; retaining geometry-only detection");
+            "YOLO semantic frame unavailable/stale (age=%.3fs); semantic support skipped", age);
         return supports;
     }
     size_t best = 0;
     for (size_t k = 1; k < observationTimes_.size(); ++k)
         if (std::abs(observationTimes_[k] - stamp) < std::abs(observationTimes_[best] - stamp)) best = k;
-    if (std::abs(observationTimes_[best] - stamp) > 0.04 ||
+    if (std::abs(observationTimes_[best] - stamp) > 0.15 ||
         best >= positionHist_.size() || best >= orientationHist_.size()) return supports;
 
     for (size_t track = 0; track < boxHist_.size(); ++track) {
@@ -590,8 +590,8 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
     for (const auto& detection : semanticResults_.detections) {
         if (detection.results.empty() || detection.results.front().hypothesis.score < 0.45) continue;
         const auto& box = detection.bbox;
-        const double insetX = 0.10 * box.size_x;
-        const double insetY = 0.10 * box.size_y;
+        const double insetX = 0.05 * box.size_x;
+        const double insetY = 0.05 * box.size_y;
         const double left = box.center.position.x - box.size_x / 2. + insetX;
         const double right = box.center.position.x + box.size_x / 2. - insetX;
         const double top = box.center.position.y - box.size_y / 2. + insetY;
@@ -618,7 +618,7 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
                 }
             }
             const double ratio = (visible > 0) ? double(inside) / visible : 0.0;
-            if (inside >= 8 && ratio >= 0.50) {
+            if (inside >= 5 && ratio >= 0.35) {
                 std::sort(insideDepths.begin(), insideDepths.end());
                 const double fgZ = insideDepths[size_t(0.25 * (insideDepths.size() - 1))];
                 minFgZ = std::min(minFgZ, fgZ);
@@ -671,7 +671,7 @@ void DynamicDetector::classifyGeometryMotion() {
         current.is_dynamic_candidate=false;
         current.is_dynamic=false;
         const int gap=std::min(8, int(pcHist_[i].size())-1);
-        if (gap>=5 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=12 && pcHist_[i][gap].size()>=12 &&
+        if (gap>=3 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=8 && pcHist_[i][gap].size()>=8 &&
             std::max({current.x_width,current.y_width,current.z_width})<3.0f) {
             // Fit all bounds in the observation window instead of differencing
             // two voxelised clouds; a single changing voxel must not flip labels.
@@ -699,7 +699,7 @@ void DynamicDetector::classifyGeometryMotion() {
             const double speed=displacement.norm()/span;
             const double normProduct=displacement.norm()*kfVelocity.norm();
             const double agreement=normProduct>1e-9 ? displacement.dot(kfVelocity)/normProduct : 0.;
-            current.is_dynamic_candidate = displacement.norm()>=0.08 && speed>=dynaVelThresh_ &&
+            current.is_dynamic_candidate = displacement.norm()>=0.05 && speed>=dynaVelThresh_ &&
                 kfVelocity.allFinite() && kfVelocity.norm()>=dynaVelThresh_ && agreement>0.5;
             // Semantics NEVER creates motion. Unknown objects remain eligible,
             // but need stronger motion evidence when a fresh semantic frame exists.

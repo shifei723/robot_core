@@ -131,7 +131,7 @@ def main():
         dynamic_voting_threshold=.7, dynamic_consistency_threshold=2, constrain_size=False,
         require_uv_confirmation=False, ground_filter_enabled=False,
         geometry_motion_classifier=True, semantic_assist=os.environ.get('YOLO_ASSIST', '1')=='1',
-        semantic_max_age=0.35,
+        semantic_max_age=0.65,
         require_semantic_support=(os.environ.get('PERSON_ONLY', '1')=='1' and os.environ.get('YOLO_ASSIST', '1')=='1'))
     params['exact_depth_odom_sync'] = args.localization_mode=='rgbd'
     (args.output/'detector.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False))

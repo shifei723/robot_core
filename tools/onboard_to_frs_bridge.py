@@ -80,7 +80,7 @@ class OnboardToFrsBridge(Node):
                     kf_vy = float(match.group(2))
                     has_kf = True
 
-            vx, vy = 0.0, 0.0
+            vx, vy = kf_vx, kf_vy
             best_dist = 0.8
             for pt, px, py, pvx, pvy in self.prev_tracks:
                 dt = now_sec - pt
@@ -88,10 +88,14 @@ class OnboardToFrsBridge(Node):
                     d = math.hypot(x - px, y - py)
                     if d < best_dist:
                         best_dist = d
-                        raw_vx = max(-2.0, min(2.0, (x - px) / dt))
-                        raw_vy = max(-2.0, min(2.0, (y - py) / dt))
-                        vx = 0.35 * raw_vx + 0.65 * pvx
-                        vy = 0.35 * raw_vy + 0.65 * pvy
+                        if has_kf:
+                            raw_vx = max(-2.0, min(2.0, kf_vx))
+                            raw_vy = max(-2.0, min(2.0, kf_vy))
+                        else:
+                            raw_vx = max(-2.0, min(2.0, (x - px) / dt))
+                            raw_vy = max(-2.0, min(2.0, (y - py) / dt))
+                        vx = 0.30 * raw_vx + 0.70 * pvx
+                        vy = 0.30 * raw_vy + 0.70 * pvy
 
             new_tracks.append((now_sec, x, y, vx, vy))
             item = DynamicObstacle()
@@ -109,10 +113,10 @@ class OnboardToFrsBridge(Node):
             item.velocity.x = vx
             item.velocity.y = vy
             item.radius = radius
-            item.covariance = [0.01, 0.0, 0.0, 0.0,
-                               0.0, 0.01, 0.0, 0.0,
-                               0.0, 0.0, 0.04, 0.0,
-                               0.0, 0.0, 0.0, 0.04]
+            item.covariance = [0.0025, 0.0, 0.0, 0.0,
+                               0.0, 0.0025, 0.0, 0.0,
+                               0.0, 0.0, 0.0064, 0.0,
+                               0.0, 0.0, 0.0, 0.0064]
             out.obstacles.append(item)
 
             frs_speed = math.hypot(vx, vy)
