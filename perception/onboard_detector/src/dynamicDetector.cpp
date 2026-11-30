@@ -574,7 +574,7 @@ void DynamicDetector::classifyGeometryMotion() {
         current.is_dynamic_candidate=false;
         current.is_dynamic=false;
         const int gap=std::min(8, int(pcHist_[i].size())-1);
-        if (gap>=5 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=8 && pcHist_[i][gap].size()>=8 &&
+        if (gap>=3 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=8 && pcHist_[i][gap].size()>=8 &&
             std::max({current.x_width,current.y_width,current.z_width})<3.0f) {
             // Fit all bounds in the observation window instead of differencing
             // two voxelised clouds; a single changing voxel must not flip labels.
@@ -620,9 +620,9 @@ void DynamicDetector::classifyGeometryMotion() {
         bool recentEvidence=false;
         for (size_t k=0; k<std::min(size_t(4),history.size()); ++k)
             recentEvidence = recentEvidence || history[k].is_dynamic_candidate;
-        // 3/5 confirmation, then at most 3 observed frames without new evidence.
+        // 2/5 confirmation, then at most 3 observed frames without new evidence.
         // No old dynamic labels can sustain themselves forever.
-        current.is_dynamic = recentHits>=3 || (wasDynamic && recentEvidence);
+        current.is_dynamic = recentHits>=2 || (wasDynamic && recentEvidence);
         if (current.is_dynamic) dynamicBBoxes_.push_back(current);
     }
 }
