@@ -18,7 +18,7 @@ class OnboardToFrsBridge(Node):
     def __init__(self):
         super().__init__('onboard_to_frs_bridge')
         self.epoch = time.time_ns()
-        self.prev_tracks = []  # list of (t_sec, x, y, vx, vy)
+        self.prev_tracks = []  # list of (t_sec, x, y, vx, vy, rev_count)
         self.pub = self.create_publisher(DynamicObstacleArray, '/dynamic_obstacles/tracks', 10)
         self.vel_pub = self.create_publisher(
             MarkerArray, '/onboard_detector/dynamic_velocity_markers', 10)
@@ -81,8 +81,9 @@ class OnboardToFrsBridge(Node):
                     has_kf = True
 
             vx, vy = kf_vx, kf_vy
+            rev_count = 0
             best_dist = 0.8
-            for pt, px, py, pvx, pvy in self.prev_tracks:
+            for pt, px, py, pvx, pvy, prev_rev in self.prev_tracks:
                 dt = now_sec - pt
                 if 0.02 <= dt <= 0.6:
                     d = math.hypot(x - px, y - py)
@@ -94,10 +95,19 @@ class OnboardToFrsBridge(Node):
                         else:
                             raw_vx = max(-2.0, min(2.0, (x - px) / dt))
                             raw_vy = max(-2.0, min(2.0, (y - py) / dt))
-                        vx = 0.30 * raw_vx + 0.70 * pvx
-                        vy = 0.30 * raw_vy + 0.70 * pvy
+                        prev_speed = math.hypot(pvx, pvy)
+                        dot = raw_vx * pvx + raw_vy * pvy
+                        if prev_speed >= 0.15 and dot < -0.02:
+                            rev_count = prev_rev + 1
+                            # Suppress 1-frame reversal glitch; allow confirmed 2+ frame turnaround.
+                            alpha = 0.08 if rev_count < 2 else 0.45
+                        else:
+                            rev_count = 0
+                            alpha = 0.30
+                        vx = alpha * raw_vx + (1.0 - alpha) * pvx
+                        vy = alpha * raw_vy + (1.0 - alpha) * pvy
 
-            new_tracks.append((now_sec, x, y, vx, vy))
+            new_tracks.append((now_sec, x, y, vx, vy, rev_count))
             item = DynamicObstacle()
             base_id = f'onboard_{m.id if m.id else idx}'
             if base_id in seen_ids:

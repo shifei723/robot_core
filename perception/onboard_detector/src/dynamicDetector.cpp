@@ -406,7 +406,7 @@ void DynamicDetector::depthOdomCB(
     const double gap = (double(img->header.stamp.sec)-double(depthHeader_.stamp.sec)) +
         (double(img->header.stamp.nanosec)-double(depthHeader_.stamp.nanosec))*1e-9;
     if (depthHeader_.stamp.sec != 0 && gap > 0.3) {
-        boxHist_.clear(); pcHist_.clear(); filters_.clear();
+        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         positionHist_.clear(); orientationHist_.clear(); observationTimes_.clear();
         trackedBBoxes_.clear(); dynamicBBoxes_.clear();
     }
@@ -417,12 +417,12 @@ void DynamicDetector::depthOdomCB(
     if (!translation.allFinite() || translation.norm()>1000. || !rotation.coeffs().allFinite() ||
         std::abs(rotation.norm()-1.)>0.05) {
         depthImage_.release(); filteredPoints_.clear(); trackedBBoxes_.clear(); dynamicBBoxes_.clear();
-        boxHist_.clear(); pcHist_.clear(); filters_.clear();
+        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid odometry: depth tracking suspended; no synthetic motion is published");
         return;
     }
     if (!positionHist_.empty() && (translation-positionHist_.front()).norm()>1.) {
-        boxHist_.clear(); pcHist_.clear(); filters_.clear();
+        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         positionHist_.clear(); orientationHist_.clear(); observationTimes_.clear();
         trackedBBoxes_.clear(); dynamicBBoxes_.clear();
         RCLCPP_WARN(get_logger(), "Localization discontinuity: cleared old object tracks");
@@ -511,6 +511,7 @@ void DynamicDetector::trackingCB()
         this->boxHist_.clear();
         this->pcHist_.clear();
         this->filters_.clear();
+        this->missedFrames_.clear();
         this->trackedBBoxes_.clear();
     }
 }
@@ -670,6 +671,13 @@ void DynamicDetector::classifyGeometryMotion() {
         auto& current=history.front();
         current.is_dynamic_candidate=false;
         current.is_dynamic=false;
+        const bool wasDynamic=history.size()>1 && history[1].is_dynamic;
+        const bool isCoasting=(i<missedFrames_.size() && missedFrames_[i]>0);
+        if (isCoasting) {
+            current.is_dynamic = wasDynamic;
+            if (current.is_dynamic) dynamicBBoxes_.push_back(current);
+            continue;
+        }
         const int gap=std::min(8, int(pcHist_[i].size())-1);
         if (gap>=3 && observationTimes_.size()>size_t(gap) && pcHist_[i][0].size()>=8 && pcHist_[i][gap].size()>=8 &&
             std::max({current.x_width,current.y_width,current.z_width})<3.0f) {
@@ -713,13 +721,15 @@ void DynamicDetector::classifyGeometryMotion() {
         int recentHits=0;
         for (size_t k=0; k<std::min(size_t(5),history.size()); ++k)
             recentHits += history[k].is_dynamic_candidate;
-        const bool wasDynamic=history.size()>1 && history[1].is_dynamic;
         bool recentEvidence=false;
-        for (size_t k=0; k<std::min(size_t(4),history.size()); ++k)
+        for (size_t k=0; k<std::min(size_t(10),history.size()); ++k)
             recentEvidence = recentEvidence || history[k].is_dynamic_candidate;
-        // 2/5 confirmation, then at most 3 observed frames without new evidence.
-        // No old dynamic labels can sustain themselves forever.
-        current.is_dynamic = recentHits>=2 || (wasDynamic && recentEvidence);
+        const int curSupport = semanticAssist_ ? semanticSupports[i] : -1;
+        const bool stillMovingPerson = wasDynamic && recentEvidence &&
+            (!semanticAssist_ || !requireSemanticSupport_ || curSupport == 1);
+        // 2/5 confirmation for startup; bridge turnaround zero-velocity dips for up to 10 frames
+        // while semantic support remains active.
+        current.is_dynamic = recentHits>=2 || stillMovingPerson;
         if (current.is_dynamic) dynamicBBoxes_.push_back(current);
     }
 }
@@ -915,7 +925,7 @@ void DynamicDetector::visCB(){
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
     if (observationAge > 0.8 || observationAge < -0.05) {
         dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear();
-        boxHist_.clear(); pcHist_.clear(); filters_.clear();
+        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
             "No fresh synchronized camera pose: dynamic classification suspended");
     }
@@ -1093,6 +1103,7 @@ void DynamicDetector::boxAssociation(std::vector<int>& bestMatch){
     if (this->boxHist_.size() == 0){ // initialize new bounding box history if no history exists
         this->boxHist_.resize(numObjs);
         this->pcHist_.resize(numObjs);
+        this->missedFrames_.assign(numObjs, 0);
         bestMatch.resize(this->filteredBBoxes_.size(), -1); // first detection no match
         for (int i=0 ; i<numObjs ; ++i){
             // initialize history for bbox, pc and KF
@@ -1173,7 +1184,7 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
             const auto& previous = propedBoxes[j];
             const Eigen::Vector3d delta(current.x-previous.x, current.y-previous.y, current.z-previous.z);
             const double extent = std::max<double>(0.2, std::sqrt(previous.x_width*previous.x_width + previous.y_width*previous.y_width));
-            const double gate = std::min(1.0, 0.25 + 0.5*extent);
+            const double gate = std::max(0.50, std::min(1.0, 0.25 + 0.5*extent));
             if (!delta.allFinite() || delta.norm() > gate) continue;
             const double iou = calBoxIOU(current, previous);
             const double score = (std::isfinite(iou) ? iou : 0.) + 0.25*std::exp(-delta.squaredNorm()/(gate*gate));
@@ -1191,10 +1202,59 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
 }
 
 
+Eigen::Vector2d DynamicDetector::robustClusterCenterXY(
+    const std::vector<Eigen::Vector3d>& points,
+    const onboardDetector::box3D& fallback) const
+{
+    if (points.size() < 6) {
+        return Eigen::Vector2d(fallback.x, fallback.y);
+    }
+    std::vector<double> zs;
+    zs.reserve(points.size());
+    for (const auto& p : points) {
+        if (p.allFinite()) zs.push_back(p.z());
+    }
+    if (zs.size() < 6) {
+        return Eigen::Vector2d(fallback.x, fallback.y);
+    }
+    std::sort(zs.begin(), zs.end());
+    const double zLow = zs[size_t(0.35 * (zs.size() - 1))];
+    const double zHigh = zs[size_t(0.85 * (zs.size() - 1))];
+
+    std::vector<double> xs, ys;
+    xs.reserve(points.size());
+    ys.reserve(points.size());
+    for (const auto& p : points) {
+        if (p.allFinite() && p.z() >= zLow && p.z() <= zHigh) {
+            xs.push_back(p.x());
+            ys.push_back(p.y());
+        }
+    }
+    if (xs.size() < 5) {
+        xs.clear();
+        ys.clear();
+        for (const auto& p : points) {
+            if (p.allFinite()) {
+                xs.push_back(p.x());
+                ys.push_back(p.y());
+            }
+        }
+    }
+    if (xs.empty()) {
+        return Eigen::Vector2d(fallback.x, fallback.y);
+    }
+    const size_t mid = xs.size() / 2;
+    std::nth_element(xs.begin(), xs.begin() + mid, xs.end());
+    std::nth_element(ys.begin(), ys.begin() + mid, ys.end());
+    return Eigen::Vector2d(xs[mid], ys[mid]);
+}
+
 void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatch){
     std::vector<std::deque<onboardDetector::box3D>> boxHistTemp; 
     std::vector<std::deque<std::vector<Eigen::Vector3d>>> pcHistTemp;
     std::vector<onboardDetector::kalman_filter> filtersTemp;
+    std::vector<int> missedFramesTemp;
+    std::vector<bool> prevMatched(this->boxHist_.size(), false);
     std::deque<onboardDetector::box3D> newSingleBoxHist;
     std::deque<std::vector<Eigen::Vector3d>> newSinglePcHist; 
     onboardDetector::kalman_filter newFilter;
@@ -1209,15 +1269,21 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
 
         // inheret history. push history one by one
         if (bestMatch[i]>=0){
+            prevMatched[bestMatch[i]] = true;
             boxHistTemp.push_back(this->boxHist_[bestMatch[i]]);
             pcHistTemp.push_back(this->pcHist_[bestMatch[i]]);
             filtersTemp.push_back(this->filters_[bestMatch[i]]);
+            missedFramesTemp.push_back(0);
 
-            // kalman filter to get new state estimation
+            // kalman filter to get new state estimation using torso median center
             onboardDetector::box3D currDetectedBBox = this->filteredBBoxes_[i];
+            onboardDetector::box3D obsBox = currDetectedBBox;
+            const Eigen::Vector2d robustXY = this->robustClusterCenterXY(this->filteredPcClusters_[i], currDetectedBBox);
+            obsBox.x = robustXY.x();
+            obsBox.y = robustXY.y();
 
             Eigen::MatrixXd Z;
-            this->getKalmanObservationAcc(currDetectedBBox, bestMatch[i], Z);
+            this->getKalmanObservationAcc(obsBox, bestMatch[i], Z);
             MatrixXd dynamics=MatrixXd::Identity(6,6);
             dynamics(0,2)=dt_; dynamics(1,3)=dt_;
             dynamics(0,4)=0.5*dt_*dt_; dynamics(1,5)=0.5*dt_*dt_;
@@ -1245,15 +1311,20 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
         else{
             boxHistTemp.push_back(newSingleBoxHist);
             pcHistTemp.push_back(newSinglePcHist);
+            missedFramesTemp.push_back(0);
 
             // create new kalman filter for this object
             onboardDetector::box3D currDetectedBBox = this->filteredBBoxes_[i];
+            onboardDetector::box3D obsBox = currDetectedBBox;
+            const Eigen::Vector2d robustXY = this->robustClusterCenterXY(this->filteredPcClusters_[i], currDetectedBBox);
+            obsBox.x = robustXY.x();
+            obsBox.y = robustXY.y();
             MatrixXd states, A, B, H, P, Q, R;    
-            this->kalmanFilterMatrixAcc(currDetectedBBox, states, A, B, H, P, Q, R);
+            this->kalmanFilterMatrixAcc(obsBox, states, A, B, H, P, Q, R);
             
             newFilter.setup(states, A, B, H, P, Q, R);
             filtersTemp.push_back(newFilter);
-            newEstimatedBBox = currDetectedBBox;
+            newEstimatedBBox = obsBox;
             newEstimatedBBox.id = boxHistTemp.back().empty() ? nextTrackId_++ : boxHistTemp.back().front().id;
             
         }
@@ -1270,6 +1341,38 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
 
         // update new tracked bounding boxes
         trackedBBoxesTemp.push_back(newEstimatedBBox);
+    }
+
+    // Coast unmatched established tracks for up to 4 frames to prevent ID/KF reset on brief occlusion
+    constexpr int kMaxCoastFrames = 4;
+    for (size_t j = 0; j < this->boxHist_.size(); ++j) {
+        if (prevMatched[j] || this->boxHist_[j].size() < 3) continue;
+        const int nextMissed = (j < this->missedFrames_.size() ? this->missedFrames_[j] : 0) + 1;
+        if (nextMissed > kMaxCoastFrames) continue;
+
+        auto histCopy = this->boxHist_[j];
+        auto pcCopy = this->pcHist_[j];
+        auto filterCopy = this->filters_[j];
+        onboardDetector::box3D coastBox = histCopy.front();
+        coastBox.x += coastBox.Vx * this->dt_;
+        coastBox.y += coastBox.Vy * this->dt_;
+        coastBox.Vx *= 0.92;
+        coastBox.Vy *= 0.92;
+        coastBox.Ax *= 0.5;
+        coastBox.Ay *= 0.5;
+
+        if (int(histCopy.size()) == this->histSize_) {
+            histCopy.pop_back();
+            pcCopy.pop_back();
+        }
+        histCopy.push_front(coastBox);
+        pcCopy.push_front(pcCopy.empty() ? std::vector<Eigen::Vector3d>{} : pcCopy.front());
+
+        boxHistTemp.push_back(std::move(histCopy));
+        pcHistTemp.push_back(std::move(pcCopy));
+        filtersTemp.push_back(std::move(filterCopy));
+        missedFramesTemp.push_back(nextMissed);
+        trackedBBoxesTemp.push_back(coastBox);
     }
 
     if (boxHistTemp.size()){
@@ -1294,6 +1397,7 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
     this->boxHist_ = boxHistTemp;
     this->pcHist_ = pcHistTemp;
     this->filters_ = filtersTemp;
+    this->missedFrames_ = missedFramesTemp;
 
     // update tracked bounding boxes
     this->trackedBBoxes_=  trackedBBoxesTemp;

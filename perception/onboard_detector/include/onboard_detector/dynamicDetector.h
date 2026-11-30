@@ -79,6 +79,8 @@ private:
   std::vector<int> computeSemanticSupports();
   int nextTrackId_ = 0;
   std::string worldFrameId_ = "map";
+  std::vector<int> missedFrames_;
+  Eigen::Vector2d robustClusterCenterXY(const std::vector<Eigen::Vector3d>& points, const onboardDetector::box3D& fallback) const;
   double yoloOverwriteDistance_;
 
   int histSize_;
