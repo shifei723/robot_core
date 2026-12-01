@@ -26,6 +26,9 @@ namespace onboardDetector {
         bool is_dynamic = false; // false: not detected as dynamic(either yolo or classificationCB), true: detected as dynamic
         bool fix_size = false; // flag to force future boxes to fix size
         bool is_dynamic_candidate = false;
+        float obs_x = 0, obs_y = 0;
+        int sem_support = -1;
+        bool is_coast = false;
     };
 
     inline geometry_msgs::msg::Quaternion quaternion_from_rpy(double roll, double pitch, double yaw)

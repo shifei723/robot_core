@@ -122,7 +122,7 @@ def main():
     parser.add_argument('--hbm-model',default=os.environ.get('YOLO_HBM_MODEL',DEFAULT_HBM_MODEL))
     parser.add_argument('--calibration',required=True)
     parser.add_argument('--hz',type=float,default=0.)
-    args=parser.parse_args()
+    args,ros_args=parser.parse_known_args()
     cv2.setNumThreads(2)
     backend=os.environ.get('YOLO_BACKEND','auto').lower()
     use_bpu=False
@@ -143,19 +143,23 @@ def main():
     calibration=json.loads(Path(args.calibration).read_text())
     fx,fy,cx,cy=calibration['color_intrinsics'];k=np.array([[fx,0,cx],[0,fy,cy],[0,0,1]],float)
     maps=cv2.initUndistortRectifyMap(k,np.array(calibration['color_distortion']),None,k,tuple(calibration['color_size']),cv2.CV_32FC1)
-    rclpy.init();node=rclpy.create_node('yolo_semantic_assist');bridge=CvBridge();latest=[None];last=[None]
+    rclpy.init(args=ros_args);node=rclpy.create_node('yolo_semantic_assist');bridge=CvBridge();latest=[None];last=[None]
+    import threading
+    wake=threading.Event();stop_flag=[False]
     pub=node.create_publisher(Detection2DArray,'/detection/semantic_boxes',5)
     overlay=node.create_publisher(Image,'/detection/semantic_image',2)
     status=node.create_publisher(String,'/detection/semantic_status',5)
-    def image_cb(msg):latest[0]=msg
+    def image_cb(msg):
+        latest[0]=msg
+        wake.set()
     subscription=node.create_subscription(Image,'/camera/color/image_raw',image_cb,QoSProfile(depth=1,reliability=ReliabilityPolicy.RELIABLE))
-    def process():
+    def process_once():
         msg=latest[0]
         if msg is None:return
         stamp=(msg.header.stamp.sec,msg.header.stamp.nanosec)
         if stamp==last[0]:return
         age=node.get_clock().now().nanoseconds*1e-9-(stamp[0]+stamp[1]*1e-9)
-        if age<-.05 or age>.5:return
+        if age<-.35 or age>.65:return
         last[0]=stamp;start=time.monotonic()
         raw_img=bridge.imgmsg_to_cv2(msg,'bgr8')
         image=cv2.remap(raw_img,*maps,cv2.INTER_LINEAR) if undistort else raw_img
@@ -178,9 +182,18 @@ def main():
             image_msg=bridge.cv2_to_imgmsg(image,'bgr8');image_msg.header=msg.header;overlay.publish(image_msg)
         diagnostic=String();diagnostic.data=json.dumps(dict(model=model_tag,detections=len(detections),inference_ms=round((time.monotonic()-start)*1000,2),input_age_ms=round(age*1000,2)))
         status.publish(diagnostic)
-    timer=node.create_timer(1/run_hz,process)
-    node.get_logger().info(f'YOLO semantics enabled ({model_tag} @ {run_hz:.1f} Hz); object class alone never declares motion')
-    rclpy.spin(node)
+    def worker():
+        while not stop_flag[0]:
+            wake.wait(timeout=0.5)
+            wake.clear()
+            if not stop_flag[0]:
+                process_once()
+    t=threading.Thread(target=worker,daemon=True);t.start()
+    node.get_logger().info(f'YOLO semantics enabled ({model_tag}, event-driven); object class alone never declares motion')
+    try:
+        rclpy.spin(node)
+    finally:
+        stop_flag[0]=True;wake.set();t.join(timeout=1.0)
 
 
 if __name__=='__main__':main()

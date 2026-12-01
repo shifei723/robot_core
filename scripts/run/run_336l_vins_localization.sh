@@ -11,6 +11,7 @@ source "$ROBOT_CORE/setup.sh"
 #   run_336l_vins_localization.sh status                   查看状态
 #   run_336l_vins_localization.sh stop                     停止
 set +u
+source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 
 LOG_DIR=/tmp/vins_336l_localization_logs
 MAP_DIR=${MAP_DIR:-$ROBOT_CORE/data/rtabmap_maps}
@@ -72,6 +73,7 @@ need_source() {
         echo "[错误] $PERCEPTION_WS/local_setup.bash 不存在，请先编译 ws_perception: cd $ROBOT_CORE && bash build.sh ws_perception"
         exit 1
     fi
+    source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 }
 
 wait_log() {
@@ -84,19 +86,19 @@ wait_log() {
 }
 
 wait_node() {
-    local node=$1 tmo=$2 i=0
-    while [ "$i" -lt "$tmo" ]; do
-        ros2 node list 2>/dev/null | grep -qx "$node" && return 0
-        sleep 0.5; i=$((i+1))
+    local node=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        navigation_ros_list node | grep -qx "$node" && return 0
+        sleep 0.5
     done
     return 1
 }
 
 wait_topic() {
-    local t=$1 tmo=$2 i=0
-    while [ "$i" -lt "$tmo" ]; do
-        ros2 topic list 2>/dev/null | grep -qx "$t" && return 0
-        sleep 0.5; i=$((i+1))
+    local t=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        navigation_ros_list topic | grep -qx "$t" && return 0
+        sleep 0.5
     done
     return 1
 }
@@ -194,8 +196,12 @@ echo "============================================"
 
 # ── 1. 336L 相机 ──
 echo "[1/6] 启动 Gemini 336L (serial=$CAMERA_SERIAL)..."
-pkill -9 -f "orbbec_camera|camera_container" 2>/dev/null
-wait_gone "camera_container" 5
+pkill -TERM -f "orbbec_camera|camera_container" 2>/dev/null
+if ! wait_gone "camera_container" 5; then
+    pkill -KILL -f "orbbec_camera|camera_container" 2>/dev/null
+    wait_gone "camera_container" 3
+fi
+sleep 2
 nohup ros2 launch orbbec_camera gemini_330_series.launch.py \
     camera_name:=camera serial_number:="$CAMERA_SERIAL" \
     depth_registration:="$DEPTH_REGISTRATION" align_mode:=SW \

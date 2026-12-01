@@ -7,6 +7,8 @@
 #include <pcl/point_types.h>
 #include <pcl_conversions/pcl_conversions.h>
 #include "onboard_detector/dynamicDetector.h"
+#include <sensor_msgs/point_cloud2_iterator.hpp>
+#include <chrono>
 
 
 namespace onboardDetector {
@@ -234,6 +236,21 @@ void DynamicDetector::initParam()
     eRVel_ = this->declare_parameter<double>(ns_ + ".e_r_vel", 0.3);
     requireUVConfirmation_ = this->declare_parameter<bool>(ns_ + ".require_uv_confirmation", true);
     groundFilterEnabled_ = this->declare_parameter<bool>(ns_ + ".ground_filter_enabled", true);
+    groundFilterMode_ = this->declare_parameter<std::string>(ns_ + ".ground_filter_mode", "legacy_height");
+    groundMapTopic_ = this->declare_parameter<std::string>(ns_ + ".ground_map_topic", "/cloud_ground");
+    groundTfMaxAge_ = this->declare_parameter<double>(ns_ + ".ground_tf_max_age", 3.0);
+    const int maxGroundPoints = this->declare_parameter<int>(ns_ + ".ground_map_max_points", 200000);
+    if (groundTfMaxAge_ <= 0 || maxGroundPoints < 24 ||
+        (groundFilterMode_ != "map_prior" && groundFilterMode_ != "legacy_height"))
+        throw std::invalid_argument("Invalid ground filter mode/TF age/map size");
+    groundMapMaxPoints_ = size_t(maxGroundPoints);
+    GroundSurfaceOptions groundOptions;
+    groundOptions.distance = this->declare_parameter<double>(ns_ + ".ground_map_distance", 0.04);
+    groundOptions.radius = this->declare_parameter<double>(ns_ + ".ground_fit_radius", 0.9);
+    groundOptions.min_points = this->declare_parameter<int>(ns_ + ".ground_min_points", 24);
+    groundOptions.max_slope_degrees = this->declare_parameter<double>(ns_ + ".ground_max_slope", 25.0);
+    groundOptions.support_distance = this->declare_parameter<double>(ns_ + ".ground_support_distance", 0.18);
+    groundSurface_ = std::make_unique<GroundSurface>(groundOptions);
     geometryMotionClassifier_ = this->declare_parameter<bool>(ns_ + ".geometry_motion_classifier", false);
     showAllTracksOverlay_ = this->declare_parameter<bool>(ns_ + ".show_all_tracks_overlay", false);
     semanticAssist_ = this->declare_parameter<bool>(ns_ + ".semantic_assist", false);
@@ -288,6 +305,8 @@ void DynamicDetector::registerPub(){
         this->ns_ + "/velocity_visualization", 10);
 
     // PointCloud2 publishers
+    groundPointsPub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(ns_ + "/ground_points", 2);
+    groundStatusPub_ = this->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(ns_ + "/ground_filter/status", 2);
     this->dynamicPointsPub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
         this->ns_ + "/dynamic_point_cloud", 10);
     this->filteredPointsPub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
@@ -295,6 +314,14 @@ void DynamicDetector::registerPub(){
 }
 
 void DynamicDetector::registerCallback() {
+    if (groundFilterEnabled_ && groundFilterMode_ == "map_prior") {
+        groundTfBuffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
+        groundTfListener_ = std::make_shared<tf2_ros::TransformListener>(*groundTfBuffer_, this, false);
+        // RTAB-Map's cloud_ground is a latched assembled map, not a live depth mask.
+        auto groundQos = rclcpp::QoS(1).reliable().transient_local();
+        groundMapSub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(groundMapTopic_, groundQos,
+            std::bind(&DynamicDetector::groundMapCB, this, std::placeholders::_1));
+    }
     auto latestSensorQos = rmw_qos_profile_sensor_data;
     latestSensorQos.depth = 1;
     if (exactDepthOdomSync_) latestSensorQos.reliability = RMW_QOS_POLICY_RELIABILITY_RELIABLE;
@@ -571,8 +598,11 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
         best >= positionHist_.size() || best >= orientationHist_.size()) return supports;
 
     for (size_t track = 0; track < boxHist_.size(); ++track) {
-        if (track < pcHist_.size() && best < pcHist_[track].size() && pcHist_[track][best].size() >= 8) {
-            supports[track] = 0;
+        if (track < pcHist_.size() && !pcHist_[track].empty()) {
+            const size_t pcIdx = std::min(best, pcHist_[track].size() - 1);
+            if (pcHist_[track][pcIdx].size() >= 8) {
+                supports[track] = 0;
+            }
         }
     }
 
@@ -604,7 +634,8 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
 
         for (size_t track = 0; track < boxHist_.size(); ++track) {
             if (supports[track] == -1) continue;
-            const auto& points = pcHist_[track][best];
+            const size_t pcIdx = std::min(best, pcHist_[track].size() - 1);
+            const auto& points = pcHist_[track][pcIdx];
             int visible = 0, inside = 0;
             std::vector<double> insideDepths;
             insideDepths.reserve(points.size());
@@ -673,8 +704,15 @@ void DynamicDetector::classifyGeometryMotion() {
         current.is_dynamic=false;
         const bool wasDynamic=history.size()>1 && history[1].is_dynamic;
         const bool isCoasting=(i<missedFrames_.size() && missedFrames_[i]>0);
+        current.is_coast = isCoasting;
+        current.sem_support = semanticAssist_ ? semanticSupports[i] : -1;
         if (isCoasting) {
             current.is_dynamic = wasDynamic;
+            if (i < trackedBBoxes_.size()) {
+                trackedBBoxes_[i].is_dynamic = current.is_dynamic;
+                trackedBBoxes_[i].is_coast = current.is_coast;
+                trackedBBoxes_[i].sem_support = current.sem_support;
+            }
             if (current.is_dynamic) dynamicBBoxes_.push_back(current);
             continue;
         }
@@ -730,6 +768,11 @@ void DynamicDetector::classifyGeometryMotion() {
         // 2/5 confirmation for startup; bridge turnaround zero-velocity dips for up to 10 frames
         // while semantic support remains active.
         current.is_dynamic = recentHits>=2 || stillMovingPerson;
+        if (i < trackedBBoxes_.size()) {
+            trackedBBoxes_[i].is_dynamic = current.is_dynamic;
+            trackedBBoxes_[i].is_coast = current.is_coast;
+            trackedBBoxes_[i].sem_support = current.sem_support;
+        }
         if (current.is_dynamic) dynamicBBoxes_.push_back(current);
     }
 }
@@ -924,7 +967,7 @@ void DynamicDetector::visCB(){
     if (depthImage_.empty()) return;
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
     if (observationAge > 0.8 || observationAge < -0.05) {
-        dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear();
+        dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear(); removedGroundPoints_.clear();
         boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
             "No fresh synchronized camera pose: dynamic classification suspended");
@@ -935,6 +978,7 @@ void DynamicDetector::visCB(){
     this->getDynamicPc(dynamicPoints);
     this->publishPoints(dynamicPoints, this->dynamicPointsPub_);
     this->publishPoints(this->filteredPoints_, this->filteredPointsPub_);
+    this->publishPoints(removedGroundPoints_, groundPointsPub_);
     this->publish3dBox(this->dbBBoxes_, this->dbBBoxesPub_, 1, 0, 0);
     this->publishYoloImages();
     this->publish3dBox(this->yoloBBoxes_, this->yoloBBoxesPub_, 1, 0, 1);
@@ -1296,6 +1340,9 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
             newEstimatedBBox.x = filtersTemp.back().output(0);
             newEstimatedBBox.y = filtersTemp.back().output(1);
             newEstimatedBBox.z = currDetectedBBox.z;
+            newEstimatedBBox.obs_x = obsBox.x;
+            newEstimatedBBox.obs_y = obsBox.y;
+            newEstimatedBBox.is_coast = false;
             newEstimatedBBox.Vx = filtersTemp.back().output(2);
             newEstimatedBBox.Vy = filtersTemp.back().output(3);
             newEstimatedBBox.Ax = filtersTemp.back().output(4);
@@ -1325,6 +1372,9 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
             newFilter.setup(states, A, B, H, P, Q, R);
             filtersTemp.push_back(newFilter);
             newEstimatedBBox = obsBox;
+            newEstimatedBBox.obs_x = obsBox.x;
+            newEstimatedBBox.obs_y = obsBox.y;
+            newEstimatedBBox.is_coast = false;
             newEstimatedBBox.id = boxHistTemp.back().empty() ? nextTrackId_++ : boxHistTemp.back().front().id;
             
         }
@@ -1354,6 +1404,7 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
         auto pcCopy = this->pcHist_[j];
         auto filterCopy = this->filters_[j];
         onboardDetector::box3D coastBox = histCopy.front();
+        coastBox.is_coast = true;
         coastBox.x += coastBox.Vx * this->dt_;
         coastBox.y += coastBox.Vy * this->dt_;
         coastBox.Vx *= 0.92;
@@ -1706,11 +1757,125 @@ void DynamicDetector::projectDepthImage(){
 }
 
 
+void DynamicDetector::groundMapCB(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
+    if (msg->header.frame_id.empty()) {
+        groundSurface_->clear(); groundMapFrame_.clear();
+        groundFilterState_ = "invalid_ground_frame"; return;
+    }
+    std::vector<Eigen::Vector3d> points;
+    const size_t count = size_t(msg->width)*msg->height;
+    if (count==0) {
+        groundSurface_->clear(); groundMapFrame_=msg->header.frame_id;
+        groundMapStamp_=rclcpp::Time(msg->header.stamp);groundFilterState_="waiting_ground_map";return;
+    }
+    if (msg->point_step==0 || msg->row_step < size_t(msg->width)*msg->point_step ||
+        msg->data.size() < size_t(msg->row_step)*msg->height) {
+        groundSurface_->clear();groundFilterState_="invalid_ground_cloud";return;
+    }
+    const size_t stride = std::max(size_t(1), (count+groundMapMaxPoints_-1)/groundMapMaxPoints_);
+    points.reserve(std::min(count, groundMapMaxPoints_));
+    try {
+        sensor_msgs::PointCloud2ConstIterator<float> x(*msg,"x"), y(*msg,"y"), z(*msg,"z");
+        size_t index=0;
+        for (; x!=x.end(); ++x,++y,++z,++index) {
+            if (index%stride) continue;
+            Eigen::Vector3d p(*x,*y,*z);
+            if (p.allFinite()) points.push_back(p);
+        }
+    } catch (const std::exception& e) {
+        groundSurface_->clear(); groundFilterState_="invalid_ground_cloud";
+        RCLCPP_WARN(get_logger(), "Invalid ground map cloud: %s", e.what()); return;
+    }
+    groundSurface_->update(points);
+    groundMapFrame_=msg->header.frame_id;
+    groundMapStamp_=rclcpp::Time(msg->header.stamp);
+    groundFilterState_=groundSurface_->empty()?"waiting_ground_map":"map_cached";
+}
+
+bool DynamicDetector::groundTransform(Eigen::Matrix4d& matrix) {
+    matrix.setIdentity();
+    if (groundMapFrame_==worldFrameId_) return true;
+    if (!groundTfBuffer_ || groundMapFrame_.empty()) {groundFilterState_="waiting_ground_tf";return false;}
+    geometry_msgs::msg::TransformStamped t;
+    const rclcpp::Time depthTime(depthHeader_.stamp);
+    bool latest=false;
+    try {
+        t=groundTfBuffer_->lookupTransform(groundMapFrame_, worldFrameId_, depthTime, rclcpp::Duration::from_seconds(0.));
+    } catch (const tf2::TransformException&) {
+        try {
+            t=groundTfBuffer_->lookupTransform(groundMapFrame_, worldFrameId_, tf2::TimePointZero);
+            latest=true;
+        } catch (const tf2::TransformException&) {groundFilterState_="waiting_ground_tf";return false;}
+    }
+    const rclcpp::Time tfTime(t.header.stamp);
+    if (tfTime.nanoseconds()!=0) {
+        groundTfAge_=(depthTime-tfTime).seconds();
+        if (latest && (groundTfAge_>groundTfMaxAge_ || groundTfAge_<-0.15)) {
+            groundFilterState_="stale_ground_tf";return false;
+        }
+    }
+    const auto& q=t.transform.rotation;const auto& v=t.transform.translation;
+    Eigen::Quaterniond rotation(q.w,q.x,q.y,q.z);
+    Eigen::Vector3d translation(v.x,v.y,v.z);
+    if (!rotation.coeffs().allFinite() || !translation.allFinite() || std::abs(rotation.norm()-1.)>.01) {
+        groundFilterState_="invalid_ground_tf";return false;
+    }
+    matrix.block<3,3>(0,0)=rotation.normalized().toRotationMatrix();matrix.block<3,1>(0,3)=translation;
+    return true;
+}
+
+void DynamicDetector::publishGroundStatus() {
+    diagnostic_msgs::msg::DiagnosticArray msg;msg.header.stamp=now();
+    diagnostic_msgs::msg::DiagnosticStatus status;
+    status.name=ns_+"/ground_filter";status.hardware_id="rtabmap_ground_prior";status.message=groundFilterState_;
+    status.level=(groundFilterState_=="ready" || groundFilterState_=="legacy_height" || groundFilterState_=="disabled")
+        ? diagnostic_msgs::msg::DiagnosticStatus::OK : diagnostic_msgs::msg::DiagnosticStatus::WARN;
+    auto put=[&](const std::string& key,const std::string& value) {diagnostic_msgs::msg::KeyValue kv;kv.key=key;kv.value=value;status.values.push_back(kv);};
+    put("mode",groundFilterMode_);put("ground_topic",groundMapTopic_);put("ground_frame",groundMapFrame_);
+    put("point_frame",worldFrameId_);put("map_points",std::to_string(groundSurface_->pointCount()));
+    put("map_cells",std::to_string(groundSurface_->cellCount()));put("cached_local_models",std::to_string(groundSurface_->cacheCount()));
+    put("input_voxels",std::to_string(groundInputPoints_));put("supported_voxels",std::to_string(groundSupportedPoints_));
+    put("removed_ground_voxels",std::to_string(removedGroundPoints_.size()));put("tf_age_s",std::to_string(groundTfAge_));
+    put("filter_ms",std::to_string(groundFilterMs_));
+    msg.status.push_back(status);groundStatusPub_->publish(msg);
+}
+
 void DynamicDetector::filterPoints(const std::vector<Eigen::Vector3d>& points, std::vector<Eigen::Vector3d>& filteredPoints){
     // currently there is only one filtered (might include more in the future)
     std::vector<Eigen::Vector3d> voxelFilteredPoints;
     this->voxelFilter(points, voxelFilteredPoints);
-    filteredPoints = voxelFilteredPoints;
+    removedGroundPoints_.clear();
+    groundInputPoints_ = voxelFilteredPoints.size();
+    groundSupportedPoints_ = 0;
+    groundTfAge_ = 0.;
+    const auto started = std::chrono::steady_clock::now();
+    Eigen::Matrix4d mapFromWorld = Eigen::Matrix4d::Identity();
+    if (!groundFilterEnabled_) {
+        groundFilterState_ = "disabled";
+        filteredPoints = std::move(voxelFilteredPoints);
+    } else if (groundFilterMode_ == "legacy_height") {
+        groundFilterState_ = "legacy_height";
+        filteredPoints = std::move(voxelFilteredPoints);
+    } else if (groundSurface_->empty()) {
+        groundFilterState_ = "waiting_ground_map";
+        filteredPoints = std::move(voxelFilteredPoints);
+    } else if (!groundTransform(mapFromWorld)) {
+        // Missing/stale TF never turns an unknown point into ground.
+        filteredPoints = std::move(voxelFilteredPoints);
+    } else {
+        filteredPoints.clear(); filteredPoints.reserve(voxelFilteredPoints.size());
+        for (const auto& p : voxelFilteredPoints) {
+            Eigen::Vector3d mapPoint = mapFromWorld.block<3,3>(0,0)*p + mapFromWorld.block<3,1>(0,3);
+            bool supported = false;
+            const bool ground = groundSurface_->isGround(mapPoint, &supported);
+            if (supported) ++groundSupportedPoints_;
+            if (ground) removedGroundPoints_.push_back(p);
+            else filteredPoints.push_back(p);
+        }
+        groundFilterState_ = groundSupportedPoints_ ? "ready" : "no_local_ground_support";
+    }
+    groundFilterMs_ = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+    publishGroundStatus();
 }
 
 
@@ -1798,7 +1963,7 @@ void DynamicDetector::voxelFilter(const std::vector<Eigen::Vector3d>& points, st
     for (int i=0; i<this->projPointsNum_; ++i){
         Eigen::Vector3d p = points[i];
 
-        if (this->isInFilterRange(p) && (!groundFilterEnabled_ || p(2) >= groundHeight_) && this->pointsDepth_[i] <= this->raycastMaxLength_){
+        if (this->isInFilterRange(p) && (!groundFilterEnabled_ || groundFilterMode_ != "legacy_height" || p(2) >= groundHeight_) && this->pointsDepth_[i] <= this->raycastMaxLength_){
             // find the corresponding voxel id in the vector and check whether it is occupied
             int pID = this->posToAddress(p, res);
             if (pID < 0 || pID >= totalVoxels) continue;
@@ -1927,7 +2092,11 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
     for(size_t i = 0; i < boxes.size(); i++){
         line.id = int(boxes[i].id);
         // visualization msgs
-        line.text = " Vx " + std::to_string(boxes[i].Vx) + " Vy " + std::to_string(boxes[i].Vy);
+        line.text = " Vx " + std::to_string(boxes[i].Vx) + " Vy " + std::to_string(boxes[i].Vy) +
+            " obs " + std::to_string(boxes[i].obs_x) + " " + std::to_string(boxes[i].obs_y) +
+            " coast " + std::to_string(boxes[i].is_coast ? 1 : 0) +
+            " sem " + std::to_string(boxes[i].sem_support) +
+            " dyn " + std::to_string(boxes[i].is_dynamic ? 1 : 0);
         double x = boxes[i].x; 
         double y = boxes[i].y; 
         double z = boxes[i].z;

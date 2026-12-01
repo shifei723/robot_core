@@ -10,6 +10,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(image_transport REQUIRED)
 find_package(vision_msgs REQUIRED)
@@ -45,6 +46,7 @@ target_link_libraries(detector_node ${PROJECT_NAME} rclcpp::rclcpp)
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   sensor_msgs
+  diagnostic_msgs
   cv_bridge
   OpenCV
   image_transport
@@ -81,4 +83,9 @@ install(DIRECTORY include/${PROJECT_NAME}/
   DESTINATION include/${PROJECT_NAME}
 )
 
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(ground_surface_test test/ground_surface_test.cpp)
+  add_test(NAME ground_surface_unit COMMAND ground_surface_test)
+endif()
 ament_package()

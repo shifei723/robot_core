@@ -30,6 +30,15 @@
 #include "onboard_detector/kalmanFilter.h"
 #include "onboard_detector/uvDetector.h"
 #include "onboard_detector/dbscan.h"
+#include "onboard_detector/groundSurface.h"
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
+#if __has_include(<tf2_ros/buffer.hpp>)
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
+#else
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
+#endif
 
 namespace onboardDetector {
 
@@ -68,6 +77,26 @@ private:
   double boxIOUThresh_;
   bool requireUVConfirmation_ = true;
   bool groundFilterEnabled_ = true;
+  std::string groundFilterMode_ = "legacy_height";
+  std::string groundMapTopic_ = "/cloud_ground";
+  std::string groundMapFrame_;
+  std::string groundFilterState_ = "waiting_ground_map";
+  double groundTfMaxAge_ = 3.0;
+  double groundTfAge_ = 0.0;
+  double groundFilterMs_ = 0.0;
+  size_t groundMapMaxPoints_ = 200000;
+  size_t groundInputPoints_ = 0, groundSupportedPoints_ = 0;
+  rclcpp::Time groundMapStamp_{0, 0, RCL_ROS_TIME};
+  std::unique_ptr<GroundSurface> groundSurface_;
+  std::unique_ptr<tf2_ros::Buffer> groundTfBuffer_;
+  std::shared_ptr<tf2_ros::TransformListener> groundTfListener_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr groundMapSub_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr groundPointsPub_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr groundStatusPub_;
+  std::vector<Eigen::Vector3d> removedGroundPoints_;
+  void groundMapCB(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg);
+  bool groundTransform(Eigen::Matrix4d& transform);
+  void publishGroundStatus();
   bool geometryMotionClassifier_ = false;
   bool showAllTracksOverlay_ = false;
   bool exactDepthOdomSync_ = false;

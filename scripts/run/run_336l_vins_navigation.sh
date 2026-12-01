@@ -12,6 +12,7 @@ source "$ROBOT_CORE/setup.sh"
 #   run_336l_vins_navigation.sh stop            停止规划器 + 定位
 #   run_336l_vins_navigation.sh stop --keep-loc 只停规划器，保留定位
 set +u
+source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 
 LOG_DIR=/tmp/vins_336l_navigation_logs
 LOC="$ROBOT_CORE/scripts/run/run_336l_vins_localization.sh"
@@ -87,22 +88,23 @@ need_source() {
         echo "[错误] $WS_NAV/setup.bash 不存在，请先编译 ws_nav: cd $ROBOT_CORE && ./build.sh ws_nav"
         exit 1
     fi
+    source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 }
 
 wait_node() {
-    local node=$1 tmo=$2 i=0
-    while [ "$i" -lt "$tmo" ]; do
-        ros2 node list 2>/dev/null | grep -qx "$node" && return 0
-        sleep 0.5; i=$((i+1))
+    local node=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        navigation_ros_list node | grep -qx "$node" && return 0
+        sleep 0.5
     done
     return 1
 }
 
 wait_topic() {
-    local t=$1 tmo=$2 i=0
-    while [ "$i" -lt "$tmo" ]; do
-        ros2 topic list 2>/dev/null | grep -qx "$t" && return 0
-        sleep 0.5; i=$((i+1))
+    local t=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        navigation_ros_list topic | grep -qx "$t" && return 0
+        sleep 0.5
     done
     return 1
 }
@@ -117,8 +119,7 @@ wait_gone() {
 }
 
 loc_running() {
-    ros2 node list 2>/dev/null | grep -qx /rtabmap && \
-    ros2 topic list 2>/dev/null | grep -qx "$ODOM_BASE_TOPIC"
+    wait_node /rtabmap 30 && wait_topic "$ODOM_BASE_TOPIC" 30
 }
 
 NAV_COMPONENTS=(yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
@@ -138,7 +139,7 @@ status)
     echo "=== 关键话题 ==="
     for t in "$ODOM_BASE_TOPIC" "$REAL_DEPTH_TOPIC" /dynamic_obstacles/cloud_static /goal_pose /cmd_vel; do
         printf "  %-34s " "$t"
-        ros2 topic list 2>/dev/null | grep -qx "$t" && echo "存在" || echo "缺失"
+        navigation_ros_list topic | grep -qx "$t" && echo "存在" || echo "缺失"
     done
     exit 0
     ;;
@@ -170,13 +171,29 @@ for a in "$@"; do
     [ "$a" = "--planner-only" ] && PLANNER_ONLY=1
 done
 
-mkdir -p "$LOG_DIR"
-rm -f "$LOG_DIR"/*.log
 need_source
+check_inputs() {
+    timeout --signal=TERM --kill-after=1s 18s /usr/bin/python3 "$ROBOT_CORE/scripts/run/check_navigation_inputs.py" "$REAL_DEPTH_TOPIC"
+}
+# Do not launch a second controller or erase logs on repeated invocations.
+if pgrep -f "^$WS_NAV/haven_planner/lib/haven_planner/haven_planner_node( |$)" >/dev/null; then
+    if wait_node /haven_planner_node 20 && wait_node /closed_loop_controller 20 && wait_node /goal_frame_bridge 20 && check_inputs; then
+        echo "[已运行] HAVEN-Planner、控制器及目标桥接已就绪，保留现有节点与日志"
+        exit 0
+    fi
+    echo "[失败] 检测到未就绪的导航残留进程，未重复启动；请检查 $LOG_DIR/planner.log"
+    exit 1
+fi
+mkdir -p "$LOG_DIR"
+if compgen -G "$LOG_DIR/*.log" >/dev/null; then
+    _archive="$LOG_DIR/history/$(date +%Y%m%d_%H%M%S)"
+    mkdir -p "$_archive"
+    mv "$LOG_DIR"/*.log "$_archive/"
+fi
 
 echo "============================================"
 echo " 336L + VINS+rtabmap + 动态感知 + HAVEN-Planner"
-echo " 动态感知: $GEOMETRIC_PERCEPTION | 深度话题: $REAL_DEPTH_TOPIC"
+echo " 动态感知: onboard=$ONBOARD_DETECTOR geometric=$GEOMETRIC_PERCEPTION | 深度话题: $REAL_DEPTH_TOPIC"
 echo " 限速: vel=$REAL_MAX_VEL acc=$REAL_MAX_ACC vyaw=$REAL_MAX_VYAW"
 echo " 日志目录: $LOG_DIR"
 echo "============================================"
@@ -199,6 +216,11 @@ if ! wait_topic "$ODOM_BASE_TOPIC" 30; then
     exit 1
 fi
 
+if ! check_inputs; then
+    echo "[失败] 定位/深度输入未就绪，暂不启动导航控制器"
+    exit 1
+fi
+
 _SEMANTIC_ASSIST=false
 _REQUIRE_SEMANTIC=false
 _CALIB_JSON="$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336l/calibration.json"
@@ -206,7 +228,7 @@ _DETECTOR_YAML_SRC="$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336
 _DETECTOR_BIN="$ROBOT_CORE/install/ws_perception/onboard_detector/lib/onboard_detector/detector_node"
 if { [ "$ONBOARD_DETECTOR" = "true" ] || [ "$GEOMETRIC_PERCEPTION" = "true" ]; } && [ "$YOLO_ASSIST" = "1" ] && [ -f "$_CALIB_JSON" ]; then
     echo "[1b/2] 启动 BPU YOLO11n 语义辅助 (PERSON_ONLY=$PERSON_ONLY)..."
-    PERSON_ONLY="$PERSON_ONLY" nohup /usr/bin/python3 \
+    PERSON_ONLY="$PERSON_ONLY" nohup /usr/bin/python3 -u \
         "$ROBOT_CORE/perception/visual_dynamic_perception/scripts/yolo_semantics.py" \
         --calibration "$_CALIB_JSON" \
         > "$LOG_DIR/yolo.log" 2>&1 &
@@ -219,11 +241,14 @@ fi
 if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECTOR_YAML_SRC" ]; then
     echo "[1c/2] 启动 onboard_detector + FRS 桥接 (/odometry_base -> /dynamic_obstacles/tracks)..."
     /usr/bin/python3 - "$_DETECTOR_YAML_SRC" "$LOG_DIR/detector.yaml" "$_SEMANTIC_ASSIST" "$_REQUIRE_SEMANTIC" "$DEPTH_REGISTRATION" <<'PY'
-import sys, yaml
+import os, sys, yaml
 src, dst, sem, req, reg = sys.argv[1], sys.argv[2], sys.argv[3] == 'true', sys.argv[4] == 'true', sys.argv[5] == 'true'
 cfg = yaml.safe_load(open(src))
 p = cfg['/dynamic_detector']['ros__parameters']['onboard_detector']
 p['odom_topic'] = '/odometry_base'
+p['ground_filter_enabled'] = os.environ.get('GROUND_FILTER_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+p['ground_filter_mode'] = os.environ.get('GROUND_FILTER_MODE', 'map_prior')
+p['ground_map_topic'] = os.environ.get('GROUND_MAP_TOPIC', '/cloud_ground')
 if reg:
     p['image_cols'] = 640
     p['image_rows'] = 480
@@ -233,6 +258,7 @@ p['semantic_assist'] = sem
 p['require_semantic_support'] = req
 open(dst, 'w').write(yaml.safe_dump(cfg, sort_keys=False))
 PY
+    echo "      地面过滤：GROUND_FILTER_MODE=map_prior（默认），先验话题 ${GROUND_MAP_TOPIC:-/cloud_ground}"
     nohup "$_DETECTOR_BIN" --ros-args --params-file "$LOG_DIR/detector.yaml" \
         > "$LOG_DIR/detector.log" 2>&1 &
     nohup /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" \
@@ -283,12 +309,12 @@ fi
 nohup ros2 launch haven_planner run.launch.py "${LAUNCH_ARGS[@]}" \
     > "$LOG_DIR/planner.log" 2>&1 &
 
-if ! wait_node /haven_planner_node 40; then
-    echo "      [失败] haven_planner_node 未注册，查看 $LOG_DIR/planner.log"
+if ! wait_node /haven_planner_node 60; then
+    echo "      [失败] haven_planner_node 未就绪，查看 $LOG_DIR/planner.log"
     exit 1
 fi
 echo "      规划器已启动"
-wait_node /goal_frame_bridge 15 && echo "      目标点桥接就绪：/goal_pose(map) → world" || true
+wait_topic /planner/goal_world 20 && echo "      目标点桥接就绪：/goal_pose(map) → world" || true
 
 if [ "$USE_RVIZ" = "1" ]; then
     export XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
