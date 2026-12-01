@@ -9,6 +9,7 @@
 #include "onboard_detector/dynamicDetector.h"
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include <chrono>
+#include "onboard_detector/coreMotion.h"
 
 
 namespace onboardDetector {
@@ -252,6 +253,7 @@ void DynamicDetector::initParam()
     groundOptions.support_distance = this->declare_parameter<double>(ns_ + ".ground_support_distance", 0.18);
     groundSurface_ = std::make_unique<GroundSurface>(groundOptions);
     geometryMotionClassifier_ = this->declare_parameter<bool>(ns_ + ".geometry_motion_classifier", false);
+    coreMotionEnabled_ = this->declare_parameter<bool>(ns_ + ".core_motion_enabled", true);
     showAllTracksOverlay_ = this->declare_parameter<bool>(ns_ + ".show_all_tracks_overlay", false);
     semanticAssist_ = this->declare_parameter<bool>(ns_ + ".semantic_assist", false);
     requireSemanticSupport_ = this->declare_parameter<bool>(ns_ + ".require_semantic_support", false);
@@ -747,6 +749,20 @@ void DynamicDetector::classifyGeometryMotion() {
             const double agreement=normProduct>1e-9 ? displacement.dot(kfVelocity)/normProduct : 0.;
             current.is_dynamic_candidate = displacement.norm()>=0.05 && speed>=dynaVelThresh_ &&
                 kfVelocity.allFinite() && kfVelocity.norm()>=dynaVelThresh_ && agreement>0.5;
+            // Non-rigid targets may translate even while their outer bounds expand
+            // in opposite directions. Fresh semantic support permits an additional
+            // core-translation route; it never creates motion on its own.
+            if (coreMotionEnabled_ && semanticAssist_ && semanticSupports[i] == 1) {
+                std::vector<CoreMotionSample> coreSamples;
+                for (int k=0; k<=gap && k<int(history.size()); ++k) {
+                    if (history[k].is_coast || pcHist_[i][k].size()<8) continue;
+                    const auto center = robustClusterCenterXY(pcHist_[i][k], history[k]);
+                    coreSamples.push_back({observationTimes_[k], center, true});
+                }
+                const auto core = fitCoreMotion(coreSamples);
+                current.is_dynamic_candidate = current.is_dynamic_candidate ||
+                    core.accepted(kfVelocity, dynaVelThresh_);
+            }
             // Semantics NEVER creates motion. Unknown objects remain eligible,
             // but need stronger motion evidence when a fresh semantic frame exists.
             const int support = semanticAssist_ ? semanticSupports[i] : -1;
@@ -1223,7 +1239,9 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
     std::vector<Candidate> candidates;
     bestMatch.assign(filteredBBoxes_.size(), -1);
     for (size_t i=0; i<filteredBBoxes_.size(); ++i) {
-        const auto& current = filteredBBoxes_[i];
+        auto current = filteredBBoxes_[i];
+        const auto center = robustClusterCenterXY(filteredPcClusters_[i], current);
+        current.x = center.x(); current.y = center.y();
         for (size_t j=0; j<propedBoxes.size(); ++j) {
             const auto& previous = propedBoxes[j];
             const Eigen::Vector3d delta(current.x-previous.x, current.y-previous.y, current.z-previous.z);
@@ -1250,47 +1268,7 @@ Eigen::Vector2d DynamicDetector::robustClusterCenterXY(
     const std::vector<Eigen::Vector3d>& points,
     const onboardDetector::box3D& fallback) const
 {
-    if (points.size() < 6) {
-        return Eigen::Vector2d(fallback.x, fallback.y);
-    }
-    std::vector<double> zs;
-    zs.reserve(points.size());
-    for (const auto& p : points) {
-        if (p.allFinite()) zs.push_back(p.z());
-    }
-    if (zs.size() < 6) {
-        return Eigen::Vector2d(fallback.x, fallback.y);
-    }
-    std::sort(zs.begin(), zs.end());
-    const double zLow = zs[size_t(0.35 * (zs.size() - 1))];
-    const double zHigh = zs[size_t(0.85 * (zs.size() - 1))];
-
-    std::vector<double> xs, ys;
-    xs.reserve(points.size());
-    ys.reserve(points.size());
-    for (const auto& p : points) {
-        if (p.allFinite() && p.z() >= zLow && p.z() <= zHigh) {
-            xs.push_back(p.x());
-            ys.push_back(p.y());
-        }
-    }
-    if (xs.size() < 5) {
-        xs.clear();
-        ys.clear();
-        for (const auto& p : points) {
-            if (p.allFinite()) {
-                xs.push_back(p.x());
-                ys.push_back(p.y());
-            }
-        }
-    }
-    if (xs.empty()) {
-        return Eigen::Vector2d(fallback.x, fallback.y);
-    }
-    const size_t mid = xs.size() / 2;
-    std::nth_element(xs.begin(), xs.begin() + mid, xs.end());
-    std::nth_element(ys.begin(), ys.begin() + mid, ys.end());
-    return Eigen::Vector2d(xs[mid], ys[mid]);
+    return coreCenterXY(points, Eigen::Vector2d(fallback.x, fallback.y));
 }
 
 void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatch){

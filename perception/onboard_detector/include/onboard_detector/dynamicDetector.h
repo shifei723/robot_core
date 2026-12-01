@@ -98,6 +98,7 @@ private:
   bool groundTransform(Eigen::Matrix4d& transform);
   void publishGroundStatus();
   bool geometryMotionClassifier_ = false;
+  bool coreMotionEnabled_ = true;
   bool showAllTracksOverlay_ = false;
   bool exactDepthOdomSync_ = false;
   bool semanticAssist_ = false;
