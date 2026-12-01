@@ -48,6 +48,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 
 import yaml
 
@@ -177,6 +178,8 @@ class ToolAgentNode(Node):
 
         self.nav_client = self.create_client(
             GoToZone, self.zone_service, callback_group=self.cb_group)
+        self.cancel_client = self.create_client(
+            Trigger, "/cancel_nav", callback_group=self.cb_group)
 
         self.create_subscription(
             String, self.text_topic, self._on_text, 10,
@@ -343,6 +346,9 @@ class ToolAgentNode(Node):
             self._do_attitude("pitch", self.nod_pitch, "点头")
         elif action in ("shake", "shake_head", "摇头"):
             self._do_attitude("roll", self.shake_roll, "摇头")
+        elif action in ("stop", "cancel", "停止", "取消"):
+            self._cancel_navigation()
+            self._speak("好的，已停止")
         else:
             self.get_logger().warn(f"未知动作: {action}")
             self._speak(f"我还不会{action}这个动作")
@@ -372,12 +378,11 @@ class ToolAgentNode(Node):
         deadline = time.time() + self.nav_timeout
         while not future.done():
             if self._abort.is_set():
-                # 打断不能真正取消已发出的导航（/go_to_zone 无 cancel 接口），
-                # 但不再阻塞在这里，后续任务已被清空，因此不会继续执行
-                self.get_logger().warn(
-                    f"导航到 {cname} 被打断（Nav2 仍会走完本次目标）")
+                self._cancel_navigation()
+                self.get_logger().warn(f"导航到 {cname} 已被唤醒打断并取消")
                 return
             if time.time() > deadline:
+                self._cancel_navigation()
                 self.get_logger().error(f"导航到 {zone_id} 超时")
                 self._speak(f"去{cname}花的时间太久了，我先停下")
                 return
@@ -391,6 +396,15 @@ class ToolAgentNode(Node):
             detail = resp.message if resp is not None else "服务无响应"
             self.get_logger().warn(f"导航失败: {detail}")
             self._speak(f"没能到达{cname}")
+
+    def _cancel_navigation(self):
+        if not self.cancel_client.wait_for_service(timeout_sec=0.5):
+            self.get_logger().warn("取消导航服务 /cancel_nav 不可用")
+            return
+        fut = self.cancel_client.call_async(Trigger.Request())
+        end = time.time() + 1.0
+        while not fut.done() and time.time() < end:
+            time.sleep(0.05)
 
     # ── 本体姿态动作（点头 / 摇头）────────────────────────────
     def _publish_posture(self, roll_deg: float, pitch_deg: float):

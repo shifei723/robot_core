@@ -19,6 +19,8 @@ ROBOT_CORE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")/../.." && 
 
 KWS_DIR="$ROBOT_CORE/voice/kws"/sherpa-onnx-kws-cpp
 AGENT_WS="$ROBOT_CORE/install/agent_ws"
+# omni_node is installed by colcon in an isolated layout
+OMNI_BIN="$AGENT_WS/omni_node/lib/omni_node"
 ROS_WS="$ROBOT_CORE/install/ros_ws"
 TTS_DIR="$ROBOT_CORE/voice/tts/tts_cpp"
 LOG_DIR=/tmp/pipeline_logs
@@ -42,6 +44,7 @@ stop_all() {
     # 兜底清理
     pkill -f kws_vad_demo 2>/dev/null
     pkill -f "omni_node/omni_node" 2>/dev/null
+    pkill -f "nav2_task_manager.task_server" 2>/dev/null
     pkill -f transformVL.py 2>/dev/null
     pkill -f camera_pub.py 2>/dev/null
     pkill -f tts_bridge.py 2>/dev/null
@@ -53,7 +56,7 @@ stop_all() {
 
 show_status() {
     echo "=== 组件状态 ==="
-    for pat in kws_vad_demo camera_pub.py "omni_node/omni_node" transformVL.py tts_bridge.py tool_agent.py tts_stream hobot_tts; do
+    for pat in kws_vad_demo camera_pub.py "omni_node/omni_node" nav2_task_manager.task_server transformVL.py tts_bridge.py tool_agent.py tts_stream hobot_tts; do
         pid=$(pgrep -f "$pat" | head -1)
         name=$(basename "$pat")
         if [ -n "$pid" ]; then
@@ -81,8 +84,8 @@ true
 # tool_agent 需要 ros_ws 里的 zone_interfaces（导航服务接口）
 # install base 就是 install/ros_ws，setup.bash 在其根目录（无第二层 install/）
 [ -f "$ROS_WS/setup.bash" ] && source "$ROS_WS/setup.bash"
-if [ ! -d "$AGENT_WS/lib/omni_node" ]; then
-    echo "[错误] $AGENT_WS/lib/omni_node 不存在，请先编译 agent_ws 工作区!"
+if [ ! -d "$OMNI_BIN" ]; then
+    echo "[错误] $OMNI_BIN 不存在，请先编译 agent_ws 工作区!"
     echo "       cd $ROBOT_CORE && ./build.sh agent_ws"
     exit 1
 fi
@@ -128,27 +131,33 @@ else
 fi
 
 # ── 3. TTS 桥接（ROS话题 -> 对应后端）──
-python3 "$AGENT_WS/lib/omni_node/tts_bridge.py" \
+python3 "$OMNI_BIN/tts_bridge.py" \
     --ros-args -p backend:="$TTS_BACKEND" \
     > "$LOG_DIR/tts_bridge.log" 2>&1 &
 echo "tts_bridge $!" >> "$PIDFILE"
 echo "[3/6] tts_bridge 已启动 (backend=$TTS_BACKEND)"
 
 # ── 4. 相机发布节点 ──
-python3 "$AGENT_WS/lib/omni_node/camera_pub.py" \
+python3 "$OMNI_BIN/camera_pub.py" \
     > "$LOG_DIR/camera.log" 2>&1 &
 echo "camera $!" >> "$PIDFILE"
 echo "[4/6] camera_pub 已启动"
 
 # ── 5. KWS 桥接（监听状态文件下降沿，注意传入正确的 commands 路径）──
-python3 "$AGENT_WS/lib/omni_node/transformVL.py" \
+python3 "$OMNI_BIN/transformVL.py" \
     --ros-args -p commands_dir:="$KWS_DIR/commands" \
     > "$LOG_DIR/transformVL.log" 2>&1 &
 echo "transformVL $!" >> "$PIDFILE"
 echo "[5/6] transformVL 已启动 (commands_dir=$KWS_DIR/commands)"
 
+# ── 5.4 导航任务服务 /go_to_zone（供 tool_agent 的 navigate 调用）──
+ros2 run nav2_task_manager task_server \
+    > "$LOG_DIR/task_server.log" 2>&1 &
+echo "task_server $!" >> "$PIDFILE"
+echo "[5.4] task_server 已启动 (/go_to_zone)"
+
 # ── 5.5 Tool-Call 执行器（解析模型输出的 JSON → 导航/点头/摇头）──
-python3 "$AGENT_WS/lib/omni_node/tool_agent.py" \
+python3 "$OMNI_BIN/tool_agent.py" \
     > "$LOG_DIR/tool_agent.log" 2>&1 &
 echo "tool_agent $!" >> "$PIDFILE"
 echo "[5.5] tool_agent 已启动 (工具调用: navigate/nod/shake)"
@@ -178,6 +187,6 @@ echo "   $0 status                          # 组件状态"
 echo "   tail -f $LOG_DIR/kws.log           # 唤醒日志"
 echo "   tail -f $LOG_DIR/omni.log          # 推理日志"
 echo "   tail -f $LOG_DIR/tts_bridge.log    # 播报文本"
-echo "   python3 $AGENT_WS/lib/omni_node/watch_omni.py   # 推理结果实时查看"
+echo "   python3 $OMNI_BIN/watch_omni.py   # 推理结果实时查看"
 echo "   $0 stop                            # 停止全部"
 echo "============================================"

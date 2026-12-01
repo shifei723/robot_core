@@ -18,7 +18,7 @@
 | `tools/` | **辅助工具** | `odom_to_tf.py`、`tf_to_odom.py`、`ground_anchor.py` 等 TF/里程计桥接与标定工具 |
 | `assets/` | **依赖与资产管理** | `PREREQUISITES.md`、Open3D 获取脚本 `fetch_open3d.sh`、资产校验脚本 `verify_assets.sh` |
 | `data/` | **地图与可视化配置** | `rtabmap_maps/`（RTAB-Map 数据库、RViz 与 Foxglove 布局）、`vins_output/`、`third_party/` |
-| `third/` · `third_party/` | **第三方编译依赖** | `lapacke`、按需拉取的 `open3d141/` 等 |
+| `third/` | **第三方编译依赖** | `lapacke`、按需拉取的 `open3d141/` 等 |
 
 ---
 
