@@ -30,6 +30,8 @@ namespace onboardDetector {
         int sem_support = -1;
         bool is_coast = false;
         bool semantic_grace = false;
+        bool semantic_candidate = false;
+        double semantic_seed_stamp = -1.;
     };
 
     inline geometry_msgs::msg::Quaternion quaternion_from_rpy(double roll, double pitch, double yaw)

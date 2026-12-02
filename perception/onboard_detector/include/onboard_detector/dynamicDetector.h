@@ -32,6 +32,7 @@
 #include "onboard_detector/dbscan.h"
 #include "onboard_detector/groundSurface.h"
 #include "onboard_detector/dynamicState.h"
+#include "onboard_detector/semanticForeground.h"
 #include <map>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #if __has_include(<tf2_ros/buffer.hpp>)
@@ -102,6 +103,15 @@ private:
   bool geometryMotionClassifier_ = false;
   bool coreMotionEnabled_ = true;
   bool semanticHoldEnabled_ = true;
+  bool semanticForegroundEnabled_ = true;
+  double semanticForegroundMaxAge_ = .15;
+  double semanticForegroundSeedAge_ = .5;
+  ForegroundConfig foregroundConfig_;
+  std::vector<Eigen::Vector3d> semanticForegroundPoints_;
+  std::vector<onboardDetector::box3D> semanticForegroundBoxes_;
+  void clusterSemanticForeground();
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr semanticForegroundPub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr semanticForegroundBoxesPub_;
   DynamicStateConfig dynamicStateConfig_;
   std::map<int,DynamicState> dynamicStates_;
   bool showAllTracksOverlay_ = false;

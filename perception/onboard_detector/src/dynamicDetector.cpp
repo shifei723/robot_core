@@ -255,6 +255,15 @@ void DynamicDetector::initParam()
     geometryMotionClassifier_ = this->declare_parameter<bool>(ns_ + ".geometry_motion_classifier", false);
     coreMotionEnabled_ = this->declare_parameter<bool>(ns_ + ".core_motion_enabled", true);
     semanticHoldEnabled_ = this->declare_parameter<bool>(ns_ + ".semantic_hold_enabled", true);
+    semanticForegroundEnabled_ = declare_parameter<bool>(ns_ + ".semantic_foreground_enabled", true);
+    semanticForegroundMaxAge_ = declare_parameter<double>(ns_ + ".semantic_foreground_max_age", .15);
+    semanticForegroundSeedAge_ = declare_parameter<double>(ns_ + ".semantic_foreground_seed_age", .5);
+    foregroundConfig_.depth_half = declare_parameter<double>(ns_ + ".semantic_foreground_depth_half", .25);
+    foregroundConfig_.epsilon = declare_parameter<double>(ns_ + ".semantic_foreground_epsilon", .20);
+    foregroundConfig_.min_cluster = declare_parameter<int>(ns_ + ".semantic_foreground_min_cluster", 12);
+    if(!std::isfinite(semanticForegroundMaxAge_) || !std::isfinite(semanticForegroundSeedAge_) || !std::isfinite(foregroundConfig_.depth_half) || !std::isfinite(foregroundConfig_.epsilon) || semanticForegroundMaxAge_<0 || semanticForegroundMaxAge_>.5 || semanticForegroundSeedAge_<0 || semanticForegroundSeedAge_>1. ||
+       foregroundConfig_.depth_half<=0 || foregroundConfig_.depth_half>1. || foregroundConfig_.epsilon<=0 || foregroundConfig_.epsilon>.5 || foregroundConfig_.min_cluster<5)
+        throw std::invalid_argument("invalid semantic foreground configuration");
     dynamicStateConfig_.semantic_grace = declare_parameter<double>(ns_ + ".semantic_grace_seconds", .5);
     dynamicStateConfig_.stationary_confirm = declare_parameter<double>(ns_ + ".stationary_confirm_seconds", .6);
     dynamicStateConfig_.motion_hold = declare_parameter<double>(ns_ + ".motion_evidence_hold_seconds", .6);
@@ -282,6 +291,8 @@ void DynamicDetector::initParam()
 }
 
 void DynamicDetector::registerPub(){
+    semanticForegroundPub_=create_publisher<sensor_msgs::msg::PointCloud2>(ns_+"/semantic_foreground_cloud",2);
+    semanticForegroundBoxesPub_=create_publisher<visualization_msgs::msg::MarkerArray>(ns_+"/semantic_foreground_bboxes",2);
 
     // Create image transport
     std::shared_ptr<image_transport::ImageTransport> it =
@@ -1017,14 +1028,22 @@ void DynamicDetector::classificationCB()
 
 
 void DynamicDetector::visCB(){
-    if (depthImage_.empty()) return;
+    if (depthImage_.empty()) {
+        semanticForegroundPoints_.clear();semanticForegroundBoxes_.clear();
+        publishPoints(semanticForegroundPoints_,semanticForegroundPub_);
+        publish3dBox(semanticForegroundBoxes_,semanticForegroundBoxesPub_,0.,.7,.85);
+        return;
+    }
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
     if (observationAge > 0.8 || observationAge < -0.05) {
         dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear(); removedGroundPoints_.clear();
+        semanticForegroundPoints_.clear();semanticForegroundBoxes_.clear();
         boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
             "No fresh synchronized camera pose: dynamic classification suspended");
     }
+    publishPoints(semanticForegroundPoints_,semanticForegroundPub_);
+    publish3dBox(semanticForegroundBoxes_,semanticForegroundBoxesPub_,0.,.7,.85);
     this->publishUVImages();
     this->publish3dBox(this->uvBBoxes_, this->uvBBoxesPub_, 0, 1, 0);
     std::vector<Eigen::Vector3d> dynamicPoints;
@@ -1179,7 +1198,90 @@ void DynamicDetector::dbscanDetect(){
     this->filterPoints(this->projPoints_, this->filteredPoints_);
 
     // 4. cluster points and get bounding boxes
+    semanticForegroundPoints_.clear(); semanticForegroundBoxes_.clear();
+    if(semanticForegroundEnabled_ && semanticAssist_ && !requireUVConfirmation_) clusterSemanticForeground();
+    else {
     this->clusterPointsAndBBoxes(this->filteredPoints_, this->dbBBoxes_, this->pcClusters_, this->pcClusterCenters_, this->pcClusterStds_);
+    }
+}
+
+void DynamicDetector::clusterSemanticForeground() {
+    const double time=rclcpp::Time(depthHeader_.stamp).seconds();
+    Eigen::Matrix4d worldColor=Eigen::Matrix4d::Identity();
+    worldColor.block<3,3>(0,0)=orientationColor_;worldColor.block<3,1>(0,3)=positionColor_;
+    const double semanticTime=rclcpp::Time(semanticResults_.header.stamp).seconds();
+    const double age=time-semanticTime;
+    const bool fresh=!semanticResults_.header.frame_id.empty() && age>=-.05 && age<=semanticForegroundMaxAge_;
+    if(fresh && !observationTimes_.empty()) {
+        size_t best=0;
+        for(size_t k=1;k<observationTimes_.size();++k)
+            if(std::abs(observationTimes_[k]-semanticTime)<std::abs(observationTimes_[best]-semanticTime))best=k;
+        if(best<positionHist_.size() && best<orientationHist_.size() && std::abs(observationTimes_[best]-semanticTime)<=.15) {
+            Eigen::Matrix4d worldDepth=Eigen::Matrix4d::Identity();
+            worldDepth.block<3,3>(0,0)=orientationHist_[best];worldDepth.block<3,1>(0,3)=positionHist_[best];
+            worldColor=worldDepth*body2Cam_.inverse()*body2CamColor_;
+        }
+    }
+    const Eigen::Matrix4d colorWorld=worldColor.inverse();
+    std::vector<SemanticRoi> rois;
+    if(fresh)for(const auto& d:semanticResults_.detections) {
+        if(d.results.empty() || !std::isfinite(d.results.front().hypothesis.score) || d.results.front().hypothesis.score<.45)continue;
+        rois.push_back({d.bbox.center.position.x,d.bbox.center.position.y,d.bbox.size_x,d.bbox.size_y,semanticTime});
+    }
+    auto overlap=[](const SemanticRoi& a,const SemanticRoi& b) {
+        const double w=std::max(0.,std::min(a.cx+a.width/2,b.cx+b.width/2)-std::max(a.cx-a.width/2,b.cx-b.width/2));
+        const double h=std::max(0.,std::min(a.cy+a.height/2,b.cy+b.height/2)-std::max(a.cy-a.height/2,b.cy-b.height/2));
+        return w*h/std::max(1.,a.width*a.height+b.width*b.height-w*h);
+    };
+    // A bounded seed only selects CURRENT measured points. Its semantic stamp
+    // is never refreshed by predictions; a fully occluded target cannot invent a cloud.
+    for(const auto& history:boxHist_) {
+        if(history.size()<3)continue;
+        const auto& b=history.front();
+        const double seedAge=time-b.semantic_seed_stamp;
+        if(!b.semantic_candidate || seedAge<-.05 || seedAge>semanticForegroundSeedAge_)continue;
+        const double dt=observationTimes_.size()>1?std::max(0.,time-observationTimes_[1]):dt_;
+        Eigen::Vector3d center(b.x+b.Vx*dt,b.y+b.Vy*dt,b.z);
+        Eigen::Vector2d lo=Eigen::Vector2d::Constant(std::numeric_limits<double>::infinity()),hi=-lo;
+        bool valid=true;
+        for(int a:{-1,1})for(int c:{-1,1})for(int d:{-1,1}) {
+            Eigen::Vector3d p=center+Eigen::Vector3d(a*b.x_width,c*b.y_width,d*b.z_width)*.5;
+            const Eigen::Vector4d q=colorWorld*Eigen::Vector4d(p.x(),p.y(),p.z(),1.);
+            if(!q.allFinite()||q.z()<=.1){valid=false;continue;}
+            const Eigen::Vector2d uv(fxC_*q.x()/q.z()+cxC_,fyC_*q.y()/q.z()+cyC_);
+            lo=lo.cwiseMin(uv);hi=hi.cwiseMax(uv);
+        }
+        const Eigen::Vector4d q=colorWorld*Eigen::Vector4d(center.x(),center.y(),center.z(),1.);
+        if(!valid || q.z()<=.1)continue;
+        SemanticRoi seed{(lo.x()+hi.x())/2,(lo.y()+hi.y())/2,(hi.x()-lo.x())*1.05,(hi.y()-lo.y())*1.05,b.semantic_seed_stamp,q.z(),true};
+        bool covered=false;
+        for(auto& roi:rois)if(overlap(seed,roi)>.25) {
+            if(!roi.predicted_only)roi.preferred_depth=q.z();covered=true;
+        }
+        if(!covered)rois.push_back(seed);
+    }
+    std::vector<bool> claimed;
+    const auto groups=extractSemanticForeground(filteredPoints_,colorWorld,fxC_,fyC_,cxC_,cyC_,rois,foregroundConfig_,claimed);
+    std::vector<Eigen::Vector3d> residual;residual.reserve(filteredPoints_.size());
+    for(size_t i=0;i<filteredPoints_.size();++i)if(!claimed[i])residual.push_back(filteredPoints_[i]);
+    clusterPointsAndBBoxes(residual,dbBBoxes_,pcClusters_,pcClusterCenters_,pcClusterStds_);
+    for(const auto& group:groups) {
+        std::vector<Eigen::Vector3d> points;points.reserve(group.indices.size());
+        for(size_t i:group.indices)points.push_back(filteredPoints_[i]);
+        Eigen::Vector3d lo=points.front(),hi=lo,center=Eigen::Vector3d::Zero(),stddev=Eigen::Vector3d::Zero();
+        for(const auto& p:points){lo=lo.cwiseMin(p);hi=hi.cwiseMax(p);}
+        calcPcFeat(points,center,stddev);
+        onboardDetector::box3D b;b.x=(lo.x()+hi.x())/2;b.y=(lo.y()+hi.y())/2;b.z=(lo.z()+hi.z())/2;
+        b.x_width=std::max(.1,hi.x()-lo.x());b.y_width=std::max(.1,hi.y()-lo.y());b.z_width=hi.z()-lo.z();
+        b.semantic_candidate=true;b.semantic_seed_stamp=group.seed_stamp;
+        // Suppress only near-duplicate candidate records, not raw observations.
+        for(size_t i=dbBBoxes_.size();i-->0;)if(calBoxIOU(b,dbBBoxes_[i])>.5) {
+            dbBBoxes_.erase(dbBBoxes_.begin()+i);pcClusters_.erase(pcClusters_.begin()+i);
+            pcClusterCenters_.erase(pcClusterCenters_.begin()+i);pcClusterStds_.erase(pcClusterStds_.begin()+i);
+        }
+        dbBBoxes_.push_back(b);pcClusters_.push_back(points);pcClusterCenters_.push_back(center);pcClusterStds_.push_back(stddev);
+        semanticForegroundBoxes_.push_back(b);semanticForegroundPoints_.insert(semanticForegroundPoints_.end(),points.begin(),points.end());
+    }
 }
 
 void DynamicDetector::yoloDetectionTo3D(){
@@ -1286,7 +1388,8 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
             const double gate = std::max(0.50, std::min(1.0, 0.25 + 0.5*extent));
             if (!delta.allFinite() || delta.norm() > gate) continue;
             const double iou = calBoxIOU(current, previous);
-            const double score = (std::isfinite(iou) ? iou : 0.) + 0.25*std::exp(-delta.squaredNorm()/(gate*gate));
+            const double score = (std::isfinite(iou) ? iou : 0.) + 0.25*std::exp(-delta.squaredNorm()/(gate*gate)) +
+                (current.semantic_candidate && previous.semantic_candidate ? .10 : 0.);
             candidates.push_back({int(i), int(j), score});
         }
     }
@@ -1369,6 +1472,8 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
             newEstimatedBBox.z_width = currDetectedBBox.z_width;
             newEstimatedBBox.is_dynamic = currDetectedBBox.is_dynamic;
             newEstimatedBBox.is_human = currDetectedBBox.is_human;
+            newEstimatedBBox.semantic_candidate = currDetectedBBox.semantic_candidate;
+            newEstimatedBBox.semantic_seed_stamp = currDetectedBBox.semantic_seed_stamp;
         }
         else{
             boxHistTemp.push_back(newSingleBoxHist);
@@ -2105,6 +2210,7 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
     line.lifetime = rclcpp::Duration::from_seconds(0.3);
     
     for(size_t i = 0; i < boxes.size(); i++){
+        line.points.clear();
         line.id = int(boxes[i].id);
         // visualization msgs
         line.text = " Vx " + std::to_string(boxes[i].Vx) + " Vy " + std::to_string(boxes[i].Vy) +
@@ -2112,7 +2218,8 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
             " coast " + std::to_string(boxes[i].is_coast ? 1 : 0) +
             " sem " + std::to_string(boxes[i].sem_support) +
             " dyn " + std::to_string(boxes[i].is_dynamic ? 1 : 0) +
-            " grace " + std::to_string(boxes[i].semantic_grace ? 1 : 0);
+            " grace " + std::to_string(boxes[i].semantic_grace ? 1 : 0) +
+            " fg " + std::to_string(boxes[i].semantic_candidate ? 1 : 0);
         double x = boxes[i].x; 
         double y = boxes[i].y; 
         double z = boxes[i].z;

@@ -5,8 +5,8 @@ from pathlib import Path
 import cv2,numpy as np
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--root',type=Path,default=Path('/data/robot_core'));a=ap.parse_args()
- for seqdir in (a.root/'output/bonn_perception_validation').glob('rgbd_bonn_person*'):
+ ap=argparse.ArgumentParser();ap.add_argument('--root',type=Path,default=Path('/data/robot_core'));ap.add_argument('--output-root',type=Path);a=ap.parse_args()
+ for seqdir in (a.output_root or a.root/'output/bonn_perception_validation').glob('rgbd_bonn_person*'):
   manifest=json.loads((a.root/'data/perception_exp/data_set/prepared'/seqdir.name/'manifest.json').read_text());K=np.array(manifest['intrinsics']);D=np.array(manifest['distortion']);maps=cv2.initUndistortRectifyMap(K,D,None,K,(640,480),cv2.CV_32FC1);raw=Path(manifest['raw_folder'])
   valid={}
   for method in ('baseline','ours'):

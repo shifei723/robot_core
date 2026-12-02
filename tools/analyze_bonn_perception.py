@@ -58,7 +58,7 @@ def evaluate_frs(binary,records):
   for o in r['frs']:lines.append(' '.join(map(str,[o['id'],o['state'],int(o['observed']),o['last_observed'],*o['position'][:2],*o['velocity'],o['radius'],*o['covariance']])))
  out=subprocess.run([str(binary)],input='\n'.join(lines)+'\n',capture_output=True,text=True,check=True).stdout;return list(csv.DictReader(out.splitlines()))
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--root',type=Path,default=Path(__file__).resolve().parent/'results');ap.add_argument('--evaluator',type=Path);a=ap.parse_args();root=a.root
+ ap=argparse.ArgumentParser();ap.add_argument('--root',type=Path,default=Path(__file__).resolve().parent/'results');ap.add_argument('--evaluator',type=Path);ap.add_argument('--ours-label',default='语义宽限');a=ap.parse_args();root=a.root
  if a.evaluator is None:a.evaluator=root/'evaluate_snapshot_frs' if (root/'evaluate_snapshot_frs').exists() else Path(__file__).resolve().parents[1]/'frs_bag_compare_20261202/evaluate_snapshot_frs'
  configure();summary=[];data={};predictions={}
  sequences=sorted(p for p in root.glob('rgbd_bonn_person*') if p.is_dir())
@@ -90,7 +90,7 @@ def main():
    with (folder/method/'production_frs.csv').open('w') as f:
     w=csv.DictWriter(f,fieldnames=q[0].keys());w.writeheader();w.writerows(q)
    speeds=np.array([r['frs_speed'] if r['eligible'] and r['frs_speed'] is not None else np.nan for r in rows]);state=np.where(valid_cluster,np.where(dyn&frs_valid,2,1),0).astype(float);state[~eligible]=np.nan;id_values=np.array([r['id'] if r['eligible'] and r['matched'] else np.nan for r in rows])
-   axes[0,col].plot(times,speeds,color=color,ls=ls,lw=lw,label='基线' if method=='baseline' else '语义宽限')
+   axes[0,col].plot(times,speeds,color=color,ls=ls,lw=lw,label='基线' if method=='baseline' else a.ours_label)
    axes[1,col].plot(times,state,color=color,ls=ls,lw=lw,marker='o' if method=='baseline' else '^',markevery=15,ms=3,mfc='white' if method=='baseline' else color)
    axes[2,col].plot(times,id_values,color=color,ls=ls,lw=lw)
   axes[0,col].set_title('Person tracking'+(' 2' if folder.name.endswith('2') else ' 1'),loc='left',fontsize=10.5);axes[0,col].legend(frameon=False,ncol=2)
@@ -133,6 +133,8 @@ def draw_bev(ax,folder,r,predictions):
   cloud=np.load(path);bg=cloud['filtered'];dyn=cloud['dynamic'];bg=bg[::max(1,len(bg)//2000)]
   if len(bg):v=local(bg);ax.scatter(v[:,0],v[:,1],s=1,c='#D1D5DB',alpha=.5,rasterized=True)
   if len(dyn):v=local(dyn);ax.scatter(v[:,0],v[:,1],s=3,c=NEW,alpha=.65,rasterized=True)
+ if path.exists() and 'foreground' in cloud and len(cloud['foreground']):
+  v=local(cloud['foreground']);ax.scatter(v[:,0],v[:,1],s=2,c='#0D9488',alpha=.5,rasterized=True)
  tr=r.get('matched_target')
  if tr:
   c=local(np.array([tr['center']]))[0];ax.plot(*c,marker='o',color=NEW,ms=4)
