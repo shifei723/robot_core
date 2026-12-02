@@ -159,7 +159,8 @@ public:
               visualization_msgs::msg::Marker m;
               m.header.stamp=clear.header.stamp; m.header.frame_id="world";
               m.ns="frs_reachable_set"; m.id=static_cast<int>(frs_markers.markers.size());
-              m.type=visualization_msgs::msg::Marker::CYLINDER;
+              // Position FRS is an axis-aligned rectangle; display its full extent.
+              m.type=visualization_msgs::msg::Marker::CUBE;
               m.action=visualization_msgs::msg::Marker::ADD;
               m.pose.position.x=b.center.x(); m.pose.position.y=b.center.y(); m.pose.position.z=0.15;
               m.pose.orientation.w=1.0;
