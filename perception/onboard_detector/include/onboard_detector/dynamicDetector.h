@@ -31,6 +31,8 @@
 #include "onboard_detector/uvDetector.h"
 #include "onboard_detector/dbscan.h"
 #include "onboard_detector/groundSurface.h"
+#include "onboard_detector/dynamicState.h"
+#include <map>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #if __has_include(<tf2_ros/buffer.hpp>)
 #include <tf2_ros/buffer.hpp>
@@ -99,6 +101,9 @@ private:
   void publishGroundStatus();
   bool geometryMotionClassifier_ = false;
   bool coreMotionEnabled_ = true;
+  bool semanticHoldEnabled_ = true;
+  DynamicStateConfig dynamicStateConfig_;
+  std::map<int,DynamicState> dynamicStates_;
   bool showAllTracksOverlay_ = false;
   bool exactDepthOdomSync_ = false;
   bool semanticAssist_ = false;

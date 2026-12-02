@@ -254,6 +254,11 @@ void DynamicDetector::initParam()
     groundSurface_ = std::make_unique<GroundSurface>(groundOptions);
     geometryMotionClassifier_ = this->declare_parameter<bool>(ns_ + ".geometry_motion_classifier", false);
     coreMotionEnabled_ = this->declare_parameter<bool>(ns_ + ".core_motion_enabled", true);
+    semanticHoldEnabled_ = this->declare_parameter<bool>(ns_ + ".semantic_hold_enabled", true);
+    dynamicStateConfig_.semantic_grace = declare_parameter<double>(ns_ + ".semantic_grace_seconds", .5);
+    dynamicStateConfig_.stationary_confirm = declare_parameter<double>(ns_ + ".stationary_confirm_seconds", .6);
+    dynamicStateConfig_.motion_hold = declare_parameter<double>(ns_ + ".motion_evidence_hold_seconds", .6);
+    dynamicStateConfig_.validate();
     showAllTracksOverlay_ = this->declare_parameter<bool>(ns_ + ".show_all_tracks_overlay", false);
     semanticAssist_ = this->declare_parameter<bool>(ns_ + ".semantic_assist", false);
     requireSemanticSupport_ = this->declare_parameter<bool>(ns_ + ".require_semantic_support", false);
@@ -684,6 +689,12 @@ std::vector<int> DynamicDetector::computeSemanticSupports() {
 void DynamicDetector::classifyGeometryMotion() {
     dynamicBBoxes_.clear();
     const std::vector<int> semanticSupports = computeSemanticSupports();
+    const double stateTime = rclcpp::Time(depthHeader_.stamp).seconds();
+    // Retire state only when its stable ID disappears from tracker history.
+    for(auto it=dynamicStates_.begin();it!=dynamicStates_.end();) {
+        const bool exists=std::any_of(boxHist_.begin(),boxHist_.end(),[&](const auto& h){return !h.empty() && int(h.front().id)==it->first;});
+        if(!exists)it=dynamicStates_.erase(it);else ++it;
+    }
     // Use observed surface bounds rather than nearest-surface displacement:
     // nearest neighbours on a sideways-moving flat face can remain stationary.
     auto bounds = [](const std::vector<Eigen::Vector3d>& points) {
@@ -708,6 +719,9 @@ void DynamicDetector::classifyGeometryMotion() {
         const bool isCoasting=(i<missedFrames_.size() && missedFrames_[i]>0);
         current.is_coast = isCoasting;
         current.sem_support = semanticAssist_ ? semanticSupports[i] : -1;
+        current.semantic_grace = false;
+        auto& dynamicState=dynamicStates_[int(current.id)];
+        bool movingEvidence=false, stationaryEvidence=false, continuingMotion=false;
         if (isCoasting) {
             current.is_dynamic = wasDynamic;
             if (i < trackedBBoxes_.size()) {
@@ -752,7 +766,7 @@ void DynamicDetector::classifyGeometryMotion() {
             // Non-rigid targets may translate even while their outer bounds expand
             // in opposite directions. Fresh semantic support permits an additional
             // core-translation route; it never creates motion on its own.
-            if (coreMotionEnabled_ && semanticAssist_ && semanticSupports[i] == 1) {
+            if (coreMotionEnabled_ || semanticHoldEnabled_) {
                 std::vector<CoreMotionSample> coreSamples;
                 for (int k=0; k<=gap && k<int(history.size()); ++k) {
                     if (history[k].is_coast || pcHist_[i][k].size()<8) continue;
@@ -760,9 +774,25 @@ void DynamicDetector::classifyGeometryMotion() {
                     coreSamples.push_back({observationTimes_[k], center, true});
                 }
                 const auto core = fitCoreMotion(coreSamples);
+                const bool coreAllowed=coreMotionEnabled_ && semanticAssist_ &&
+                    (semanticSupports[i]==1 || (semanticHoldEnabled_ && dynamicState.recentSemantic(stateTime,dynamicStateConfig_)));
                 current.is_dynamic_candidate = current.is_dynamic_candidate ||
-                    core.accepted(kfVelocity, dynaVelThresh_);
+                    (coreAllowed && core.accepted(kfVelocity, dynaVelThresh_));
+                // A turnaround can invalidate a straight-line fit while the core
+                // keeps moving. This supports an EXISTING dynamic ID only; it
+                // cannot start a new one or substitute for semantic grace limits.
+                if(dynamicState.active && coreSamples.size()>=5 && core.span>=.2 && core.span<=2. &&
+                   kfVelocity.allFinite() && kfVelocity.norm()>=dynaVelThresh_) {
+                    Eigen::Vector2d lo=coreSamples.front().center, hi=lo;
+                    for(const auto& sample:coreSamples) {lo=lo.cwiseMin(sample.center);hi=hi.cwiseMax(sample.center);}
+                    continuingMotion=(hi-lo).norm()>=.03;
+                }
+                const double stationarySpeed=0.7*dynaVelThresh_;
+                stationaryEvidence=coreSamples.size()>=5 && core.span>=.2 && core.span<=2. &&
+                    core.residual<=.04 && core.velocity.norm()<stationarySpeed &&
+                    kfVelocity.allFinite() && kfVelocity.norm()<stationarySpeed;
             }
+            movingEvidence=current.is_dynamic_candidate || continuingMotion;
             // Semantics NEVER creates motion. Unknown objects remain eligible,
             // but need stronger motion evidence when a fresh semantic frame exists.
             const int support = semanticAssist_ ? semanticSupports[i] : -1;
@@ -784,10 +814,17 @@ void DynamicDetector::classifyGeometryMotion() {
         // 2/5 confirmation for startup; bridge turnaround zero-velocity dips for up to 10 frames
         // while semantic support remains active.
         current.is_dynamic = recentHits>=2 || stillMovingPerson;
+        if(semanticHoldEnabled_) {
+            const bool requireSemantic=semanticAssist_ && requireSemanticSupport_;
+            current.is_dynamic=dynamicState.update(stateTime,requireSemantic,current.sem_support==1,
+                movingEvidence,stationaryEvidence,recentHits>=2,dynamicStateConfig_);
+            current.semantic_grace=dynamicState.semantic_grace;
+        }
         if (i < trackedBBoxes_.size()) {
             trackedBBoxes_[i].is_dynamic = current.is_dynamic;
             trackedBBoxes_[i].is_coast = current.is_coast;
             trackedBBoxes_[i].sem_support = current.sem_support;
+            trackedBBoxes_[i].semantic_grace = current.semantic_grace;
         }
         if (current.is_dynamic) dynamicBBoxes_.push_back(current);
     }
@@ -2074,7 +2111,8 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
             " obs " + std::to_string(boxes[i].obs_x) + " " + std::to_string(boxes[i].obs_y) +
             " coast " + std::to_string(boxes[i].is_coast ? 1 : 0) +
             " sem " + std::to_string(boxes[i].sem_support) +
-            " dyn " + std::to_string(boxes[i].is_dynamic ? 1 : 0);
+            " dyn " + std::to_string(boxes[i].is_dynamic ? 1 : 0) +
+            " grace " + std::to_string(boxes[i].semantic_grace ? 1 : 0);
         double x = boxes[i].x; 
         double y = boxes[i].y; 
         double z = boxes[i].z;
