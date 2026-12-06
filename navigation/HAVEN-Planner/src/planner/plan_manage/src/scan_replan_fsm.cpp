@@ -105,6 +105,18 @@ namespace haven_planner
     go2_execution_frozen_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
         "planning/go2_execution_frozen", 10,
         std::bind(&SCANReplanFSM::go2ExecutionFrozenCallback, this, std::placeholders::_1));
+    if (!node_->has_parameter("base_z_offset"))
+      node_->declare_parameter<double>("base_z_offset", 0.0322);
+    base_z_offset_ = node_->get_parameter("base_z_offset").as_double();
+    leg_height_sub_ = node_->create_subscription<std_msgs::msg::Float32>(
+        "/robot/leg_height", 10,
+        [this](const std_msgs::msg::Float32::ConstSharedPtr msg) {
+          const double h = static_cast<double>(msg->data);
+          if (std::isfinite(h) && h >= 0.08 && h <= 0.45) {
+            latest_leg_height_ = h;
+            latest_leg_height_time_ = node_->now().seconds();
+          }
+        });
 
     status_pub_ = node_->create_publisher<std_msgs::msg::String>("planning/status", rclcpp::QoS(1).reliable().transient_local());
     bspline_pub_ = node_->create_publisher<haven_planner_msgs::msg::Bspline>("planning/bspline", 10);
@@ -415,6 +427,12 @@ namespace haven_planner
     odom_pos_(0) = msg->pose.pose.position.x;
     odom_pos_(1) = msg->pose.pose.position.y;
     odom_pos_(2) = msg->pose.pose.position.z;
+
+    if (latest_leg_height_ > 0.0 && (node_->now().seconds() - latest_leg_height_time_) < 0.5)
+    {
+      const double z_ground = odom_pos_(2) - (latest_leg_height_ + base_z_offset_);
+      planner_manager_->setGroundOffset(z_ground);
+    }
 
     if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && !rviz_height_ready_)
     {

@@ -1,0 +1,62 @@
+{
+  "S1": {
+    "scene": "S1",
+    "display_crop_seconds": [
+      0.8,
+      10.5
+    ],
+    "first_rgb_stamp": 1796389540.022311,
+    "ground": {
+      "waiting_ground_map": 16,
+      "ready": 321
+    },
+    "sync_outcomes": {
+      "dropped": 15,
+      "matched": 337
+    },
+    "sync_reasons": {
+      "wait_timeout/no_pose_received": 7,
+      "nearest_actual_pose": 337,
+      "depth_superseded": 8
+    },
+    "sync_abs_error_ms_p95": 4.816800000000001,
+    "display_any_frs_fraction": 0.9876543209876543,
+    "max_simultaneous_frs": 2,
+    "max_frs_velocity": 1.1922968462298247,
+    "frs_unique_ids": [
+      "onboard_11@1796390224455600835_11_1",
+      "onboard_6@1796390224455600835_6_1"
+    ],
+    "note": "any-FRS coverage is not person recall; includes all targets. Speed is maximum over targets; no GT accuracy claim."
+  },
+  "S2": {
+    "scene": "S2",
+    "display_crop_seconds": [
+      0.8,
+      9.0
+    ],
+    "first_rgb_stamp": 1796389556.4049292,
+    "ground": {
+      "waiting_ground_map": 15,
+      "ready": 216
+    },
+    "sync_outcomes": {
+      "dropped": 21,
+      "matched": 231
+    },
+    "sync_reasons": {
+      "wait_timeout/no_pose_received": 13,
+      "nearest_actual_pose": 231,
+      "depth_superseded": 8
+    },
+    "sync_abs_error_ms_p95": 4.785699999999999,
+    "display_any_frs_fraction": 0.926829268292683,
+    "max_simultaneous_frs": 2,
+    "max_frs_velocity": 1.9121823056636922,
+    "frs_unique_ids": [
+      "onboard_14@1796390293810225335_14_1",
+      "onboard_1@1796390293810225335_1_1"
+    ],
+    "note": "any-FRS coverage is not person recall; includes all targets. Speed is maximum over targets; no GT accuracy claim."
+  }
+}

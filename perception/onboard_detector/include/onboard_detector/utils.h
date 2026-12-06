@@ -7,6 +7,7 @@
 #ifndef ONBOARD_DETECTOR_UTILS_H
 #define ONBOARD_DETECTOR_UTILS_H
 #include <iomanip>
+#include <array>
 #include <tf2/LinearMath/Transform.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <geometry_msgs/msg/quaternion.hpp>
@@ -20,6 +21,7 @@ namespace onboardDetector {
         float x = 0, y = 0, z = 0;
         float x_width = 0, y_width = 0, z_width = 0;
         float id = 0;
+        uint64_t track_generation = 0;
         float Vx = 0, Vy = 0;
         float Ax = 0, Ay = 0;
         bool is_human = false; // false: not detected by yolo as dynamic, true: detected by yolo
@@ -32,6 +34,9 @@ namespace onboardDetector {
         bool semantic_grace = false;
         bool semantic_candidate = false;
         double semantic_seed_stamp = -1.;
+        double state_stamp = -1., last_observed_stamp = -1.;
+        bool covariance_valid = false;
+        std::array<double,16> covariance_xyv{};
     };
 
     inline geometry_msgs::msg::Quaternion quaternion_from_rpy(double roll, double pitch, double yaw)

@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "latest_result": "output/raw_sensor_eval_20261204",
+  "datasets": {
+    "S1": {
+      "path": "data/perception_exp/s1_raw_20261204_210537",
+      "display_crop_s": [
+        0.8,
+        10.5
+      ]
+    },
+    "S2": {
+      "path": "data/perception_exp/s2_raw_20261204_210555",
+      "display_crop_s": [
+        0.8,
+        9.0
+      ]
+    }
+  },
+  "groups": [
+    {
+      "name": "最新原始传感器闭环回放",
+      "role": "latest_offline_quality",
+      "path": "output/raw_sensor_eval_20261204",
+      "note": "实际 VINS+YOLO 首遍，源时间戳派生输入后检测+FRS；不是实时延迟评测"
+    },
+    {
+      "name": "低频/高频位姿链路对照",
+      "role": "historical_pose_ablation",
+      "path": "output/perception_pose_benchmark_20261204",
+      "note": "旧的 18:36 录包；不能与最新 21:05 录包直接当成同输入消融"
+    },
+    {
+      "name": "公开 RGB-D 前景分离消融",
+      "role": "historical_foreground_ablation",
+      "path": "output/bonn_foreground_validation",
+      "note": "两条 Bonn 序列；baseline 是特定功能消融，不等于官方 DODT"
+    },
+    {
+      "name": "公开 RGB-D 语义保活消融",
+      "role": "historical_semantic_ablation",
+      "path": "output/bonn_perception_validation",
+      "note": "初版对照；第一遍缺文件结果另存 first_pass，不是最终版"
+    },
+    {
+      "name": "原版 DODT ROS2 适配试验",
+      "role": "upstream_reference_pilot",
+      "path": "output/dodt_sequence_20261203",
+      "note": "需检查每个 pilot 的帧数及 audit；不能默认视作完整双序列最终成绩"
+    },
+    {
+      "name": "录包 DODT 序列试验",
+      "role": "historical_dodt_rosbag",
+      "path": "output/bag_frs_sequence_20261203",
+      "note": "历史试验，查看原运行脚本和日志"
+    },
+    {
+      "name": "真实行走旧录包",
+      "role": "historical_walking",
+      "path": "output/walking_validation_20261204",
+      "note": "保留历史诊断，不与最新结果混算"
+    },
+    {
+      "name": "前景多峰选择试验",
+      "role": "historical_foreground_multipeak",
+      "path": "output/foreground_multipeak_20261204",
+      "note": "历史局部算法试验"
+    },
+    {
+      "name": "折返 FRS 诊断",
+      "role": "diagnosis",
+      "path": "output/frs_turn_diagnosis_20261204",
+      "note": "用于定位问题，不是最终性能对照"
+    },
+    {
+      "name": "同步缓存与关联验证",
+      "role": "diagnosis",
+      "path": "output/perception_sync_check_20261204",
+      "note": "step1 时间对齐，step2 关联与动态接续"
+    },
+    {
+      "name": "实时 CPU 与录制负载",
+      "role": "diagnosis",
+      "path": "output/perception_live_recording_20261204",
+      "note": "实机负载记录，与离线质量指标分开"
+    },
+    {
+      "name": "实时输入时序",
+      "role": "diagnosis",
+      "path": "output/perception_live_timing_20261204",
+      "note": "在线到达时间和源时间戳诊断"
+    },
+    {
+      "name": "生命周期与 ID 修复验证",
+      "role": "diagnosis",
+      "path": "output/track_lifecycle_fix_20261204",
+      "note": "Coast / UNKNOWN / ID 行为测试"
+    }
+  ],
+  "production_sources": [
+    "scripts/run/run_336l_capture_only.sh",
+    "tools/perception_eval_logger.py",
+    "scripts/run/run_336l_vins_navigation.sh",
+    "tools/odom_to_tf.py",
+    "tools/perception_imu_base.py",
+    "perception/onboard_detector/src/dynamicDetector.cpp",
+    "tools/onboard_to_frs_bridge.py",
+    "tools/frs_bridge_core.py",
+    "tools/frs_clearance.py",
+    "navigation/HAVEN-Planner/src/planner/plan_manage/include/plan_manage/intent_frs.hpp",
+    "perception/visual_dynamic_perception/scripts/yolo_semantics.py"
+  ],
+  "legacy_scripts": [
+    "tools/prepare_bonn_rgbd.py",
+    "tools/run_bonn_perception.py",
+    "tools/analyze_bonn_perception.py",
+    "tools/replay_foreground_rosbag.py",
+    "tools/capture_perception_replay.py",
+    "tools/export_perception_keyframes.py",
+    "tools/analyze_perception_exp_v5.py",
+    "tools/run_ablation_replay.sh"
+  ]
+}

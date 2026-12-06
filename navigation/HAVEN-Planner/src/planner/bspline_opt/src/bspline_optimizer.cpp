@@ -26,6 +26,9 @@ namespace haven_planner
     height_min_ = get_double("optimization.height_min", 0.17);
     height_max_ = get_double("optimization.height_max", 0.40);
     height_nominal_ = get_double("optimization.height_nominal", 0.28);
+    base_height_min_ = height_min_;
+    base_height_max_ = height_max_;
+    base_height_nominal_ = height_nominal_;
     ceiling_margin_ = get_double("optimization.ceiling_margin", 0.03);
     body_top_offset_ = get_double("optimization.body_top_offset", 0.328);
     lambda_ceiling_ = get_double("optimization.lambda_ceiling", 100.0);
@@ -33,6 +36,14 @@ namespace haven_planner
     lambda_height_lim_ = get_double("optimization.lambda_height_lim", 200.0);
     if (!node->has_parameter("optimization.order")) node->declare_parameter<int>("optimization.order", 3);
     order_ = static_cast<int>(node->get_parameter("optimization.order").as_int());
+  }
+
+  void BsplineOptimizer::setGroundOffset(double z_ground)
+  {
+    if (!std::isfinite(z_ground)) return;
+    height_min_ = base_height_min_ + z_ground;
+    height_max_ = base_height_max_ + z_ground;
+    height_nominal_ = base_height_nominal_ + z_ground;
   }
 
   void BsplineOptimizer::setEnvironment(const GridMap::Ptr &env)

@@ -15,6 +15,7 @@ Slash 双轮足机器人 — 腿高控制 ROS2 节点 (简化版)
 import math
 import os
 import sys
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -30,7 +31,7 @@ from leg_height_control import (
     right_ik, left_ik,
     firmware_to_mujoco_left, firmware_to_mujoco_right,
     leg_height_ramp, five_bar_knee_angles_closed,
-    _clamp,
+    measure_leg_height, _clamp,
 )
 
 # ==================== ROS2 节点 ====================
@@ -56,7 +57,12 @@ class SlashLegController(Node):
         # 状态
         self.current_h = DEFAULT_HEIGHT
         self.have_feedback = False
+        self.real_angles = None      # (alpha_l, beta_l, alpha_r, beta_r) deg
+        self.real_wheels = (0.0, 0.0)
+        self.last_robot_js_time = 0.0
         self.pose_sub = self.create_subscription(Odometry, "body_pose", self._pose_callback, 10)
+        self.robot_js_sub = self.create_subscription(
+            JointState, "robot_joint_states", self._robot_joint_callback, 10)
 
         # 腿高指令订阅 (Float32, 单位: 米)
         self.height_sub = self.create_subscription(
@@ -64,6 +70,7 @@ class SlashLegController(Node):
 
         # 发布
         self.joint_pub = self.create_publisher(JointState, "joint_states", 10)
+        self.leg_height_pub = self.create_publisher(Float32, "/robot/leg_height", 10)
 
         # 定时器 (50Hz 控制环)
         dt = 1.0 / max(1.0, self.ctrl_rate)
@@ -95,6 +102,44 @@ class SlashLegController(Node):
             self.current_h = _clamp(h, MIN_LOW, MAX_HIGH)
             self.have_feedback = True
 
+    def _robot_joint_callback(self, msg: JointState):
+        """接收真机底盘 /robot_joint_states (弧度)，正运动学反算真实腿高并驱动可视化。"""
+        idx = {name: i for i, name in enumerate(msg.name)}
+        required = (
+            "left_front_joint_link",
+            "left_back_joint_link",
+            "right_front_joint_link",
+            "right_back_joint_link",
+        )
+        if not all(k in idx and idx[k] < len(msg.position) for k in required):
+            return
+        vals = [msg.position[idx[k]] for k in required]
+        if not all(math.isfinite(v) for v in vals):
+            return
+
+        alpha_l, beta_l, alpha_r, beta_r = (math.degrees(v) for v in vals)
+        h_real = measure_leg_height(alpha_l, beta_l, alpha_r, beta_r)
+        if not (math.isfinite(h_real) and 0.08 <= h_real <= 0.45):
+            return
+
+        w_l = msg.position[idx["left_wheel_joint_link"]] if (
+            "left_wheel_joint_link" in idx and idx["left_wheel_joint_link"] < len(msg.position)
+            and math.isfinite(msg.position[idx["left_wheel_joint_link"]])
+        ) else 0.0
+        w_r = msg.position[idx["right_wheel_joint_link"]] if (
+            "right_wheel_joint_link" in idx and idx["right_wheel_joint_link"] < len(msg.position)
+            and math.isfinite(msg.position[idx["right_wheel_joint_link"]])
+        ) else 0.0
+
+        self.current_h = _clamp(h_real, MIN_LOW, MAX_HIGH)
+        self.real_angles = (alpha_l, beta_l, alpha_r, beta_r)
+        self.real_wheels = (w_l, w_r)
+        self.last_robot_js_time = time.monotonic()
+
+        h_msg = Float32()
+        h_msg.data = float(self.current_h)
+        self.leg_height_pub.publish(h_msg)
+
     def _height_callback(self, msg: Float32):
         """接收腿高指令 (米)
 
@@ -111,20 +156,24 @@ class SlashLegController(Node):
         一步腿高控制计算 (纯腿高，无前后偏移)
         :return: ((q_lf, q_lf2, q_lb, q_lb2), (q_rf, q_rf2, q_rb, q_rb2))
         """
-        # 1. 腿高斜坡插值
-        if not self.have_feedback:
-            self.current_h = leg_height_ramp(
-                self.current_h, self.target_h, dt, self.ramp_rate)
+        # 1. 若有新鲜的真机底盘关节反馈 (<0.5s)，直接使用真实电机角正运动学结果；
+        #    否则回退到 body_pose 或 leg_height_cmd 斜坡插值
+        if self.real_angles is not None and (time.monotonic() - self.last_robot_js_time) < 0.5:
+            alpha_l, beta_l, alpha_r, beta_r = self.real_angles
+        else:
+            if not self.have_feedback:
+                self.current_h = leg_height_ramp(
+                    self.current_h, self.target_h, dt, self.ramp_rate)
 
-        # 2. IK (x=0, 无俯仰, 纯腿高控制)
-        ik_x = 0.0
-        pitch_sp = 0.0
-        
-        h_l = _clamp(self.current_h, MIN_LOW, MAX_HIGH)
-        h_r = _clamp(self.current_h, MIN_LOW, MAX_HIGH)
+            # 2. IK (x=0, 无俯仰, 纯腿高控制)
+            ik_x = 0.0
+            pitch_sp = 0.0
 
-        alpha_r, beta_r, err_r = right_ik(ik_x, h_r, -pitch_sp)
-        alpha_l, beta_l, err_l = left_ik(ik_x, h_l, -pitch_sp)
+            h_l = _clamp(self.current_h, MIN_LOW, MAX_HIGH)
+            h_r = _clamp(self.current_h, MIN_LOW, MAX_HIGH)
+
+            alpha_r, beta_r, err_r = right_ik(ik_x, h_r, -pitch_sp)
+            alpha_l, beta_l, err_l = left_ik(ik_x, h_l, -pitch_sp)
 
         # 3. 角度映射 (joint1 = 髋关节)
         q_lf, q_lb = firmware_to_mujoco_left(alpha_l, beta_l)
@@ -162,8 +211,12 @@ class SlashLegController(Node):
         self.joint_msg.position[5] = q_rf2  # rf_joint2
         self.joint_msg.position[7] = q_rb2  # rb_joint2
         # 轮子位置: index 8, 9
-        self.joint_msg.position[8] = 0.0
-        self.joint_msg.position[9] = 0.0
+        if self.real_angles is not None and (time.monotonic() - self.last_robot_js_time) < 0.5:
+            self.joint_msg.position[8] = self.real_wheels[0]
+            self.joint_msg.position[9] = self.real_wheels[1]
+        else:
+            self.joint_msg.position[8] = 0.0
+            self.joint_msg.position[9] = 0.0
         # 速度全部为 0
         self.joint_msg.velocity = [0.0] * len(JOINT_NAMES)
 

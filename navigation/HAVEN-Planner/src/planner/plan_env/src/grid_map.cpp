@@ -79,6 +79,9 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.frame_id", mp_.frame_id_, string("world"));
   load_parameter(node_, "grid_map.sliding_map_frame_id", mp_.sliding_map_frame_id_, string("sliding_map"));
   load_parameter(node_, "grid_map.ground_height", mp_.ground_height_, 0.0);
+  mp_.base_ground_height_ = mp_.ground_height_;
+  mp_.base_height_min_pass_ = mp_.height_min_pass_ - mp_.base_ground_height_;
+  mp_.base_height_max_ = mp_.height_max_ - mp_.base_ground_height_;
 
   load_parameter(node_, "grid_map.sensor_type", mp_.sensor_type_, string("lidar"));
   load_parameter(node_, "grid_map.cloud_is_world", mp_.cloud_is_world_, true);
@@ -327,6 +330,14 @@ void GridMap::rebuildInflationOffsets()
  * 当成真实天花板高度, 0 会被理解为“天花板就在地面”, 导致机器人
  * 在未知区域(启动时整张地图)全程被压到最低高度。
  */
+void GridMap::setGroundZ(double z_ground)
+{
+  if (!std::isfinite(z_ground)) return;
+  mp_.ground_height_ = z_ground;
+  mp_.height_min_pass_ = mp_.base_height_min_pass_ + z_ground;
+  mp_.height_max_ = mp_.base_height_max_ + z_ground;
+}
+
 double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
                                    bool* clearance_verified, double radius, double offset)
 {

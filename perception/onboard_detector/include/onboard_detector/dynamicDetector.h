@@ -1,3 +1,4 @@
+#include "onboard_detector/personAssociation.h"
 #ifndef DYNAMIC_DETECTOR_HPP_
 #define DYNAMIC_DETECTOR_HPP_
 
@@ -31,6 +32,8 @@
 #include "onboard_detector/uvDetector.h"
 #include "onboard_detector/dbscan.h"
 #include "onboard_detector/groundSurface.h"
+#include "onboard_detector/poseTimeBuffer.h"
+#include "onboard_detector/trackIdPool.h"
 #include "onboard_detector/dynamicState.h"
 #include "onboard_detector/semanticForeground.h"
 #include <map>
@@ -116,13 +119,44 @@ private:
   std::map<int,DynamicState> dynamicStates_;
   bool showAllTracksOverlay_ = false;
   bool exactDepthOdomSync_ = false;
+  bool bufferedDepthOdomSync_ = true;
+  bool personAwareAssociation_=false, recentMotionResume_=false, semanticTimeCache_=false;
+  std::deque<vision_msgs::msg::Detection2DArray> semanticTimeBuffer_;
+  bool poseAllowInterpolation_ = false;
+  double poseMatchTolerance_ = .01;
+  double poseMaxGap_ = .2, syncMaxWait_ = .2, maxObservationAge_ = .3;
+  double trackRetainSeconds_ = .8;
+  PoseTimeBuffer poseTimeBuffer_;
+  struct PendingDepth { sensor_msgs::msg::Image::ConstSharedPtr image; double receipt; };
+  std::deque<PendingDepth> pendingDepth_;
+  rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr bufferedDepthSub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr bufferedOdomSub_;
+  rclcpp::TimerBase::SharedPtr syncTimer_, timingTimer_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr timingPub_, syncEventPub_;
+  double lastIngressClock_ = -1., lastAdmittedDepth_ = -1., lastPairGap_ = 0.;
+  uint64_t depthReceived_=0, poseReceived_=0, syncExact_=0, syncInterpolated_=0;
+  uint64_t syncNearest_=0;
+  std::map<std::string,uint64_t> syncReasons_;
+  double syncWaitMax_=0., syncWaitSum_=0., syncDeltaMax_=0.;
+  uint64_t syncExpired_=0, syncOverflow_=0, syncInvalidPose_=0, syncSuperseded_=0, trackResets_=0;
+  std::string lastResetReason_ = "startup";
+  void bufferedDepthCB(const sensor_msgs::msg::Image::ConstSharedPtr image);
+  void bufferedOdomCB(const nav_msgs::msg::Odometry::ConstSharedPtr odom);
+  void drainDepthBuffer();
+  void checkIngressClock();
+  void resetTracking(const std::string& reason);
+  void publishTimingStatus();
+  void publishSyncEvent(const sensor_msgs::msg::Image::ConstSharedPtr image,double receipt,
+                        const std::string& outcome,const std::string& reason,double delta=0.,bool hasPose=false);
+
   bool semanticAssist_ = false;
   bool requireSemanticSupport_ = false;
   double semanticMaxAge_ = 0.35;
   vision_msgs::msg::Detection2DArray semanticResults_;
   int semanticSupport(size_t track);
   std::vector<int> computeSemanticSupports();
-  int nextTrackId_ = 0;
+  TrackIdPool trackIdPool_;
+  uint64_t trackSession_ = uint64_t(std::chrono::system_clock::now().time_since_epoch().count());
   std::string worldFrameId_ = "map";
   std::vector<int> missedFrames_;
   Eigen::Vector2d robustClusterCenterXY(const std::vector<Eigen::Vector3d>& points, const onboardDetector::box3D& fallback) const;

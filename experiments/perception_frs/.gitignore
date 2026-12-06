@@ -1,0 +1,5 @@
+/links/
+/assets/*
+!/assets/README.md
+/.run.lock
+__pycache__/

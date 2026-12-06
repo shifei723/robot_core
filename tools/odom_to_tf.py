@@ -40,12 +40,14 @@
   python3 odom_to_tf.py --ros-args -p max_speed:=0.0        # 0 = 关闭发散保护
 """
 import math
+import time
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import TransformStamped
+from std_msgs.msg import Float32
 from tf2_ros import TransformBroadcaster
 
 # body(光学系 x右 y下 z前) → base_link(REP-103 x前 y左 z上) 的纯旋转:
@@ -64,12 +66,13 @@ def quat_mul(a, b):
 
 
 class OdomToTf(Node):
-    def __init__(self):
-        super().__init__('odom_to_tf')
-        topic = self.declare_parameter('odom_topic', '/odometry').value
+    def __init__(self, node_name="odom_to_tf", default_odom_topic="/odometry",
+                 default_out_topic="/odometry_base", default_publish_tf=True):
+        super().__init__(node_name)
+        topic = self.declare_parameter('odom_topic', default_odom_topic).value
         # 置空则不做重定向，退回“原样转发 body”的行为
         self.base_frame = self.declare_parameter('base_frame', 'base_link').value
-        out_topic = self.declare_parameter('out_topic', '/odometry_base').value
+        out_topic = self.declare_parameter('out_topic', default_out_topic).value
         # 手持步行 < 2 m/s，快跑 ~4 m/s；取 5 m/s 作为“物理上不可能”的判定线
         self.max_speed = self.declare_parameter('max_speed', 5.0).value
         # 发散判定的最小评估时间窗(s)。高频里程计(如 200Hz 的 /imu_propagate)下
@@ -81,8 +84,21 @@ class OdomToTf(Node):
         # 仅改变坐标原点，不改变后续垂向位移；负值保持原始行为。
         self.initial_base_height = self.declare_parameter(
             'initial_base_height', -1.0).value
+        self.leg_height_topic = self.declare_parameter(
+            'leg_height_topic', '/robot/leg_height').value
+        self.base_wheel_offset = float(self.declare_parameter(
+            'base_wheel_offset', 0.0322).value)
+        # 默认严格使用 VINS 的真实 z（悬空调腿或上下坡时不歪曲相机与点云空间位置）；
+        # 仅在平地落地需要用底盘腿高消除 VIO 垂直漂移时，才动态设为 true。
+        self.use_leg_height_z = bool(self.declare_parameter(
+            'use_leg_height_z', False).value)
+        self.add_on_set_parameters_callback(self._on_param_set)
+        self.latest_leg_height = None
+        self.latest_leg_height_time = 0.0
         self.initial_input_z = None
-        self.br = TransformBroadcaster(self)
+        self.output_z_offset = None
+        self.publish_tf = self.declare_parameter("publish_tf", default_publish_tf).value
+        self.br = TransformBroadcaster(self) if self.publish_tf else None
         # VINS 用默认 QoS(reliable) 发布；队列给大些防丢
         qos = QoSProfile(depth=50,
                          reliability=ReliabilityPolicy.RELIABLE,
@@ -90,6 +106,9 @@ class OdomToTf(Node):
         self.pub = (self.create_publisher(Odometry, out_topic, qos)
                     if self.base_frame else None)
         self.create_subscription(Odometry, topic, self.cb, qos)
+        if self.base_frame and self.leg_height_topic:
+            self.create_subscription(
+                Float32, self.leg_height_topic, self._leg_height_cb, 10)
         self.count = 0
         self.prev = None      # (t, x, y, z)
         self.diverged = False
@@ -103,6 +122,19 @@ class OdomToTf(Node):
             self.get_logger().info(f'odom_to_tf: {topic} → TF 原样转发'
                                   f' (发散阈值 {self.max_speed} m/s)')
 
+    def _on_param_set(self, params):
+        from rcl_interfaces.msg import SetParametersResult
+        for p in params:
+            if p.name == 'use_leg_height_z':
+                self.use_leg_height_z = bool(p.value)
+        return SetParametersResult(successful=True)
+
+    def _leg_height_cb(self, msg):
+        h = float(msg.data)
+        if math.isfinite(h) and 0.08 <= h <= 0.45:
+            self.latest_leg_height = h
+            self.latest_leg_height_time = time.monotonic()
+
     def cb(self, msg):
         if self.diverged:
             return
@@ -110,8 +142,14 @@ class OdomToTf(Node):
         t_now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         if self.initial_input_z is None:
             self.initial_input_z = p.z
-        out_z = (p.z - self.initial_input_z + self.initial_base_height
-                 if self.initial_base_height >= 0.0 else p.z)
+        if (self.use_leg_height_z and self.base_frame
+                and self.latest_leg_height is not None
+                and (time.monotonic() - self.latest_leg_height_time) < 0.5):
+            out_z = self.latest_leg_height + self.base_wheel_offset
+        else:
+            out_z = (p.z + self.output_z_offset if self.output_z_offset is not None else
+                     (p.z - self.initial_input_z + self.initial_base_height
+                      if self.initial_base_height >= 0.0 else p.z))
         if self.max_speed > 0:
             if self.prev is None:
                 self.prev = (t_now, p.x, p.y, p.z)
@@ -148,7 +186,8 @@ class OdomToTf(Node):
         t.transform.rotation.y = quat[1]
         t.transform.rotation.z = quat[2]
         t.transform.rotation.w = quat[3]
-        self.br.sendTransform(t)
+        if self.br is not None:
+            self.br.sendTransform(t)
 
         if self.pub is not None:
             out = Odometry()

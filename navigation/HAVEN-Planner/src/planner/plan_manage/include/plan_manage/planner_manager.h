@@ -42,6 +42,8 @@ namespace haven_planner
                                  const std::vector<Eigen::Vector3d> &waypoints, const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc);
 
     void initPlanModules(rclcpp::Node *node, PlanningVisualization::Ptr vis = nullptr);
+    void setGroundOffset(double z_ground);
+    double getGroundOffset() const { return dynamic_ground_offset_; }
 
     bool canReuseStaticCorridor() const {
       if(dynamic_tracks_.fresh(node_->now().seconds()))
@@ -90,6 +92,7 @@ namespace haven_planner
     bool wheel_grid_trajectory_{false};
     double wheel_search_timeout_{1.0};
     double dynamic_spatial_weight_{0.0};
+    double dynamic_ground_offset_{0.0};
     SnapshotTracks dynamic_tracks_;
     rclcpp::Subscription<haven_planner_msgs::msg::DynamicObstacleArray>::SharedPtr dynamic_sub_;
     bool planWheelTrajectory(const Eigen::Vector3d &start, const Eigen::Vector3d &goal);

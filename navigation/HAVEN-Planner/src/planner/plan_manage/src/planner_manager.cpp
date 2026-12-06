@@ -66,6 +66,14 @@ namespace haven_planner
 
   SCANPlannerManager::~SCANPlannerManager() { std::cout << "des manager" << std::endl; }
 
+  void SCANPlannerManager::setGroundOffset(double z_ground)
+  {
+    if (!std::isfinite(z_ground)) return;
+    dynamic_ground_offset_ = z_ground;
+    if (grid_map_) grid_map_->setGroundZ(z_ground);
+    if (bspline_optimizer_rebound_) bspline_optimizer_rebound_->setGroundOffset(z_ground);
+  }
+
   void SCANPlannerManager::initPlanModules(rclcpp::Node *node, PlanningVisualization::Ptr vis)
   {
     node_ = node;
@@ -336,8 +344,8 @@ namespace haven_planner
         node_->get_parameter("grid_map.allow_unverified_ceiling_clearance").as_bool();
     applyCeilingHeightReference(
         point_set, start_pt(2), local_target_pt(2), grid_map_,
-        get_height_param("optimization.height_min", 0.17),
-        get_height_param("optimization.height_max", 0.40),
+        get_height_param("optimization.height_min", 0.17) + dynamic_ground_offset_,
+        get_height_param("optimization.height_max", 0.40) + dynamic_ground_offset_,
         get_height_param("optimization.body_top_offset", 0.328),
         get_height_param("optimization.ceiling_margin", 0.03),
         allow_unverified_clearance);

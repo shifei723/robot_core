@@ -5,7 +5,7 @@ Panels:
     Property Tree Widget:
       Expanded: ~
       Splitter Ratio: 0.5
-    Tree Height: 1206
+    Tree Height: 615
   - Class: rviz_common/Selection
     Name: Selection
   - Class: rviz_common/Tool Properties
@@ -42,12 +42,10 @@ Visualization Manager:
       Enabled: true
       Name: Ground Plane
       Namespaces:
-        ground: true
-        ground_grid: true
+        {}
       Topic:
         Depth: 1
         Durability Policy: Volatile
-        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /ground_plane
@@ -74,13 +72,7 @@ Visualization Manager:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-          Value: true
-        base_link_rot:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        front_camera_link:
+        body_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
@@ -110,7 +102,12 @@ Visualization Manager:
           Show Axes: false
           Show Trail: false
           Value: true
-        r_wheel_link:
+        lidar_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        r_wheel_lilnk:
           Alpha: 1
           Show Axes: false
           Show Trail: false
@@ -242,8 +239,8 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 5.0
-        Min Value: 0.0
+        Max Value: 5
+        Min Value: 0
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -276,8 +273,8 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 0.574999988079071
-        Min Value: -0.125
+        Max Value: 1.475000023841858
+        Min Value: -0.07500000298023224
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -310,8 +307,8 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 0.574999988079071
-        Min Value: -0.5249999761581421
+        Max Value: 1.475000023841858
+        Min Value: -0.4749999940395355
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -358,7 +355,7 @@ Visualization Manager:
       Enabled: true
       Name: Goal
       Namespaces:
-        "": true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -374,9 +371,35 @@ Visualization Manager:
         All Enabled: true
         base_link:
           Value: true
-        base_link_rot:
+        body_link:
           Value: true
-        front_camera_link:
+        camera_accel_frame:
+          Value: true
+        camera_accel_gyro_optical_frame:
+          Value: true
+        camera_accel_optical_frame:
+          Value: true
+        camera_color_frame:
+          Value: true
+        camera_color_optical_frame:
+          Value: true
+        camera_depth_frame:
+          Value: true
+        camera_depth_optical_frame:
+          Value: true
+        camera_gyro_frame:
+          Value: true
+        camera_gyro_optical_frame:
+          Value: true
+        camera_left_ir_frame:
+          Value: true
+        camera_left_ir_optical_frame:
+          Value: true
+        camera_link:
+          Value: true
+        camera_right_ir_frame:
+          Value: true
+        camera_right_ir_optical_frame:
           Value: true
         l_wheel_link:
           Value: true
@@ -388,7 +411,11 @@ Visualization Manager:
           Value: true
         lf_link2:
           Value: true
-        r_wheel_link:
+        lidar_link:
+          Value: true
+        map:
+          Value: true
+        r_wheel_lilnk:
           Value: true
         rb_link1:
           Value: true
@@ -408,11 +435,11 @@ Visualization Manager:
       Show Axes: true
       Show Names: false
       Tree:
+        map:
+          {}
         world:
           base_link:
-            base_link_rot:
-              front_camera_link:
-                {}
+            body_link:
               lb_link1:
                 lb_link2:
                   l_wheel_link:
@@ -420,12 +447,34 @@ Visualization Manager:
               lf_link1:
                 lf_link2:
                   {}
+              lidar_link:
+                {}
               rb_link1:
                 rb_link2:
-                  {}
+                  r_wheel_lilnk:
+                    {}
               rf_link1:
                 rf_link2:
-                  r_wheel_link:
+                  {}
+            camera_link:
+              camera_depth_frame:
+                camera_accel_frame:
+                  camera_accel_optical_frame:
+                    {}
+                camera_color_frame:
+                  camera_color_optical_frame:
+                    {}
+                camera_depth_optical_frame:
+                  {}
+                camera_gyro_frame:
+                  camera_gyro_optical_frame:
+                    camera_accel_gyro_optical_frame:
+                      {}
+                camera_left_ir_frame:
+                  camera_left_ir_optical_frame:
+                    {}
+                camera_right_ir_frame:
+                  camera_right_ir_optical_frame:
                     {}
           sliding_map:
             {}
@@ -435,7 +484,7 @@ Visualization Manager:
       Enabled: true
       Name: Marker
       Namespaces:
-        "": true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -480,7 +529,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 10.0
+      Distance: 11.008859634399414
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -495,24 +544,24 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.785
+      Pitch: 0.7350000143051147
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
-      Yaw: 0.785
+      Yaw: 0.9700000882148743
     Saved: ~
 Window Geometry:
   Displays:
     collapsed: false
-  Height: 1200
+  Height: 769
   Hide Left Dock: false
   Hide Right Dock: false
-  QMainWindow State: 000000ff00000000fd00000001000000000000032f00000524fc0200000004fb000000100044006900730070006c006100790073010000006e000005240000018200fffffffb0000001200530065006c0065006300740069006f006e000000031d00000135000000b000fffffffb0000001e0054006f006f006c002000500072006f007000650072007400690065007300000003f900000199000000b000fffffffb0000000a00560069006500770073000000041b000001770000013200ffffff000006410000052400000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  QMainWindow State: 000000ff00000000fd00000001000000000000032f000002a5fc0200000004fb000000100044006900730070006c006100790073010000003e000002a5000000ca00fffffffb0000001200530065006c0065006300740069006f006e000000031d000001350000005c00fffffffb0000001e0054006f006f006c002000500072006f007000650072007400690065007300000003f9000001990000005c00fffffffb0000000a00560069006500770073000000041b00000177000000a600ffffff000001b7000002a500000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Selection:
     collapsed: false
   Tool Properties:
     collapsed: false
   Views:
     collapsed: false
-  Width: 1600
-  X: 100
-  Y: 30
+  Width: 1260
+  X: 0
+  Y: 23

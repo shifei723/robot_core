@@ -355,23 +355,30 @@ def _setup(context):
             )
         )
 
-    if not is_real:
-        # Slash uses Python leg height controller; go2 uses C++ gait publisher
-        if robot_model == "slash":
-            actions.append(
-                Node(
-                    package="haven_planner",
-                    executable="slash_leg_controller.py",
-                    name="slash_leg_controller",
-                    output="screen",
-                    parameters=[controllers_yaml, common],
-                    remappings=[
-                        ("cmd_vel", "/quad_0/cmd_vel"),
-                        ("body_pose", body_pose),
-                    ],
-                )
+    # Slash 关节状态发布器（仿真与真机均启用）：
+    # 仿真下订阅 body_pose + /leg_height_cmd；真机下不绑定 VINS /odometry_base
+    # （避免 VIO 垂直漂移导致可视化腿长失真且忽略指令），直接跟随 /leg_height_cmd。
+    if robot_model == "slash":
+        leg_remaps = [
+            ("leg_height_cmd", "/leg_height_cmd"),
+            ("robot_joint_states", "/robot_joint_states"),
+        ]
+        if not is_real:
+            leg_remaps.append(("body_pose", body_pose))
+        actions.append(
+            Node(
+                package="haven_planner",
+                executable="slash_leg_controller.py",
+                name="slash_leg_controller",
+                output="screen",
+                parameters=[controllers_yaml, common],
+                remappings=leg_remaps,
             )
-        else:
+        )
+
+    if not is_real:
+        # go2 uses C++ gait publisher in sim
+        if robot_model != "slash":
             actions.append(
                 Node(
                     package="haven_planner",

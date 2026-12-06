@@ -152,6 +152,17 @@ public:
           frs_markers.markers.push_back(clear);
           const double t_now=now().seconds();
           for(const auto& tr:obstacle_tracks_.bank.views(t_now)) {
+            if(!obstacle_tracks_.healthy)continue;
+            if(tr.track->unknown) {
+              visualization_msgs::msg::Marker m;
+              m.header=clear.header;m.ns="frs_unknown_region";m.id=static_cast<int>(frs_markers.markers.size());
+              m.type=visualization_msgs::msg::Marker::CYLINDER;m.action=visualization_msgs::msg::Marker::ADD;
+              m.pose.position.x=tr.track->position.x();m.pose.position.y=tr.track->position.y();m.pose.position.z=.12;m.pose.orientation.w=1.;
+              m.scale.x=m.scale.y=2.*tr.track->collision_radius;m.scale.z=.05;
+              m.color.r=.45f;m.color.g=.48f;m.color.b=.52f;m.color.a=.28f;
+              frs_markers.markers.push_back(m);
+              continue; // A frozen uncertainty region has no future motion rectangles.
+            }
             for(int k=0;k<=6;++k) {
               const double dt=0.5*k;
               if(dt>dynamic_horizon_) break;
@@ -248,6 +259,15 @@ public:
         std::bind(&ClosedLoopController::odomCallback, this, std::placeholders::_1));
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 20);
     leg_height_pub_ = create_publisher<std_msgs::msg::Float32>("leg_height_cmd", 10);
+    leg_height_sub_ = create_subscription<std_msgs::msg::Float32>(
+        "/robot/leg_height", 10,
+        [this](const std_msgs::msg::Float32::ConstSharedPtr msg) {
+          const double h = static_cast<double>(msg->data);
+          if (std::isfinite(h) && h >= 0.08 && h <= 0.45) {
+            latest_leg_height_ = h;
+            latest_leg_height_time_ = now().seconds();
+          }
+        });
     execution_frozen_pub_ = create_publisher<std_msgs::msg::Bool>("planning/go2_execution_frozen", 10);
     cmd_timer_ = create_wall_timer(std::chrono::milliseconds(10),
                                    std::bind(&ClosedLoopController::cmdCallback, this));
@@ -300,14 +320,18 @@ private:
     cmd_vel_pub_->publish(cmd);
   }
 
+  void publishLegHeight(double h)
+  {
+    std_msgs::msg::Float32 msg;
+    msg.data = static_cast<float>(std::clamp(h, leg_height_min_, leg_height_max_));
+    leg_height_pub_->publish(msg);
+    last_height_cmd_ = msg.data;
+  }
+
   // 入参为轨迹的 base_link 世界高度, 换算成五连杆腿高后下发
   void publishLegHeightFromBaseZ(double base_z)
   {
-    std_msgs::msg::Float32 msg;
-    msg.data = static_cast<float>(
-        std::clamp(base_z - base_z_offset_, leg_height_min_, leg_height_max_));
-    leg_height_pub_->publish(msg);
-    last_height_cmd_=msg.data;
+    publishLegHeight(base_z - (traj_ground_z_ + base_z_offset_));
   }
 
   void publishExecutionFrozen(bool frozen)
@@ -380,6 +404,10 @@ private:
       progress_anchor_=odom_pos_.head<2>();last_progress_time_=now().seconds();
     }
     traj_id_ = msg->traj_id;
+    if (have_odom_ && latest_leg_height_ > 0.0 && (now().seconds() - latest_leg_height_time_) < 0.5)
+      traj_ground_z_ = odom_pos_.z() - (latest_leg_height_ + base_z_offset_);
+    else
+      traj_ground_z_ = static_safety_.ground;
     exec_time_ = 0.0;
     last_update_time_ = now();
     receive_traj_ = true;
@@ -398,7 +426,10 @@ private:
     measured_yaw_rate_=msg->twist.twist.angular.z;odom_frame_=msg->header.frame_id;
     if (!odom_pos_.allFinite() || !std::isfinite(odom_yaw_) ||
         !std::isfinite(measured_forward_speed_) || !std::isfinite(measured_yaw_rate_)) { have_odom_=false; return; }
-    if (!have_odom_) last_height_cmd_=std::clamp(odom_pos_.z()-base_z_offset_,leg_height_min_,leg_height_max_);
+    if (!have_odom_)
+      last_height_cmd_ = (latest_leg_height_ > 0.0)
+          ? std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_)
+          : std::clamp(odom_pos_.z() - base_z_offset_, leg_height_min_, leg_height_max_);
     have_odom_ = true;
     odom_time_=now();
   }
@@ -417,7 +448,7 @@ private:
     RCLCPP_DEBUG_THROTTLE(get_logger(),*get_clock(),200,"Local speed hold id=%lld spatial=%d cap=%.3f cache=%zu",static_cast<long long>(traj_id_),spatial_active_,spatialCruise(),local_speed_limits_.size());
     spatial_tracker_.v=spatial_tracker_.w=0.;last_update_time_=now();
     publishStop();publishExecutionFrozen(true);
-    publishLegHeightFromBaseZ(last_height_cmd_+base_z_offset_);reportState("WAIT_LOCAL_PLAN");return true;
+    publishLegHeight(last_height_cmd_);reportState("WAIT_LOCAL_PLAN");return true;
   }
   void legacyCmdCallback()
   {
@@ -426,7 +457,7 @@ private:
       if(spatial_active_) spatial_tracker_.v=spatial_tracker_.w=0.;
       publishExecutionFrozen(false);
       publishStop();
-      publishLegHeightFromBaseZ(leg_height_default_ + base_z_offset_);
+      publishLegHeight(latest_leg_height_ > 0.0 ? latest_leg_height_ : leg_height_default_);
       return;
     }
     if(holdForLocalPlan())return;
@@ -563,7 +594,7 @@ private:
     auto hold=[&](const std::string& state){
       joint_executing_=false;joint_v_=joint_w_=0.;last_update_time_=now();
       publishStop();publishExecutionFrozen(true);reportState(state);
-      publishLegHeightFromBaseZ(last_height_cmd_+base_z_offset_);
+      publishLegHeight(last_height_cmd_);
     };
     if(!receive_traj_){hold("IDLE");return true;}
     if(found==joint_packets_.end()){hold("WAIT_JOINT_PLAN");return true;}
@@ -628,7 +659,7 @@ private:
     geometry_msgs::msg::Twist cmd;cmd.linear.x=v;cmd.angular.z=w;cmd_vel_pub_->publish(cmd);
     publishExecutionFrozen(!safe);reportState(safe?"JOINT_ROLLOUT":"JOINT_SAFETY_HOLD");
     std_msgs::msg::Float64MultiArray phase;phase.data={double(traj_id_),exec_time_,std::max(v,measured_forward_speed_),acc};execution_phase_pub_->publish(phase);
-    publishLegHeightFromBaseZ(last_height_cmd_+base_z_offset_);
+    publishLegHeight(last_height_cmd_);
     if(!safe && time-last_replan_request_>.2){std_msgs::msg::Bool request;request.data=true;replan_request_pub_->publish(request);last_replan_request_=time;}
     if(time-last_dynamic_log_>=.099){
       last_dynamic_log_=time;std::ostringstream out;out.precision(17);
@@ -686,7 +717,7 @@ private:
       spatial_tracker_.v=spatial_tracker_.w=0.;
       publishStop(); publishExecutionFrozen(true);
       // Hold the last commanded posture: never stand up blindly on a timeout.
-      publishLegHeightFromBaseZ(last_height_cmd_+base_z_offset_); reportState(state);
+      publishLegHeight(last_height_cmd_); reportState(state);
     };
     if (!have_odom_ || (current-odom_time_).seconds()>data_timeout_) { hold("WAIT_ODOM"); return; }
     if (height_safety_enabled_ && (!have_map_ || !have_cloud_ ||
@@ -746,19 +777,20 @@ private:
     // height until the *trailing* edge has left it (current footprint cap).
     for(double ahead=0.1;ahead<=1.0;ahead+=0.1)
       target_z=std::min(target_z,traj_[0].evaluateDeBoorT(std::min(t+ahead,traj_duration_)).z());
+    const double z_off = traj_ground_z_ + base_z_offset_;
     if (height_safety_enabled_) {
       double cap=safety_.sweptMaxBaseHeight(odom_pos_,odom_yaw_,v,w,0.6);
-      if (cap<leg_height_min_+base_z_offset_) {
+      if (cap<leg_height_min_+z_off) {
         v=0; frozen=true;
         cap=safety_.sweptMaxBaseHeight(odom_pos_,odom_yaw_,0,w,0.6);
         if (cap<odom_pos_.z()) { hold("BLOCKED"); return; }
       }
       target_z=std::min(target_z,cap-0.005);
     }
-    target_z=std::clamp(target_z,leg_height_min_+base_z_offset_,leg_height_max_+base_z_offset_);
-    const double target_h=target_z-base_z_offset_;
+    target_z=std::clamp(target_z,leg_height_min_+z_off,leg_height_max_+z_off);
+    const double target_h=target_z-z_off;
     const double h=last_height_cmd_+std::clamp(target_h-last_height_cmd_,-height_rate_*dt,height_rate_*dt);
-    publishLegHeightFromBaseZ(h+base_z_offset_);
+    publishLegHeight(h);
     std::string state=frozen ? "ALIGNING" : "TRACKING";
     if (stable_heading_) {
       if (odom_pos_.z()>target_z+height_tolerance_) lowering_=true;
@@ -1027,6 +1059,8 @@ private:
   double dynamic_braking_{.3};
   double leg_height_min_, leg_height_max_, leg_height_default_;
   double base_z_offset_;
+  rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr leg_height_sub_;
+  double latest_leg_height_{-1.0}, latest_leg_height_time_{-1.0}, traj_ground_z_{0.0};
 };
 }  // namespace haven_planner
 

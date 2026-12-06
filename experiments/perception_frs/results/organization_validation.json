@@ -1,0 +1,15 @@
+{
+  "time": "2026-12-04T21:38:37.855635+08:00",
+  "passed": true,
+  "checks": [
+    "both converted poses and input audits equal to originals",
+    "both rendering summaries equal to originals",
+    "production FRS numerical agreement",
+    "GIF frame counts 49/41",
+    "PNG 300 DPI and PDF present",
+    "replay rejects preserved original output"
+  ],
+  "maximum_frs_numeric_difference": 1.3322676295501878e-15,
+  "scope": "Organization-only saved-data conversion and rendering; VINS/detector not rerun.",
+  "output": "/data/robot_core/output/perception_frs_organization_check_20261204_v2"
+}

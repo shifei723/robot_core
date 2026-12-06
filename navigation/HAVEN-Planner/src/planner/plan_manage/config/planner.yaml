@@ -36,8 +36,8 @@ haven_planner_node:
     # 传感器安装外参 (base_link -> sensor), xyz 单位米, rpy 单位度。
     # depth 的 rpy 叠加在"光学系 -> 机体系"之上, 全零即水平前视;
     # 现场校验时对着 grid_map/depth_cloud 调: 地面不平调 pitch/roll, 整体偏移调 xyz。
-    grid_map.depth_extrinsic_xyz: [-0.1517, 0.0, 0.0751]
-    grid_map.depth_extrinsic_rpy: [0.0, 0.0, 0.0]
+    grid_map.depth_extrinsic_xyz: [0.0960, 0.0000, 0.2900]
+    grid_map.depth_extrinsic_rpy: [0.00, 0.00, 0.00]
     grid_map.lidar_extrinsic_xyz: [-0.011, -0.02329, 0.04412]
     grid_map.lidar_extrinsic_rpy: [0.0, 0.0, 0.0]
 
@@ -71,7 +71,7 @@ haven_planner_node:
     grid_map.height_min: 0.17
     grid_map.height_max: 0.40
     grid_map.ceiling_margin: 0.03
-    grid_map.body_top_offset: 0.328
+    grid_map.body_top_offset: 0.3400
     # 真机默认保守：天花板下方未知时不允许下蹲穿越；仿真由 launch 单独开启。
     grid_map.allow_unverified_ceiling_clearance: false
 
@@ -113,7 +113,7 @@ haven_planner_node:
     optimization.height_max: 0.40
     optimization.height_nominal: 0.28
     optimization.ceiling_margin: 0.03
-    optimization.body_top_offset: 0.328
+    optimization.body_top_offset: 0.3400
     optimization.lambda_ceiling: 100.0
     optimization.lambda_height_reg: 0.5
     optimization.lambda_height_lim: 200.0

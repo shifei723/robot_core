@@ -122,7 +122,7 @@ loc_running() {
     wait_node /rtabmap 30 && wait_topic "$ODOM_BASE_TOPIC" 30
 }
 
-NAV_COMPONENTS=(yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py robot_state_publisher "rviz2.*vins_nav.rviz")
+NAV_COMPONENTS=(perception_imu_base.py yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py slash_leg_controller.py robot_state_publisher "rviz2.*vins_nav.rviz")
 
 case "$1" in
 status)
@@ -239,13 +239,37 @@ if { [ "$ONBOARD_DETECTOR" = "true" ] || [ "$GEOMETRIC_PERCEPTION" = "true" ]; }
 fi
 
 if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECTOR_YAML_SRC" ]; then
-    echo "[1c/2] 启动 onboard_detector + FRS 桥接 (/odometry_base -> /dynamic_obstacles/tracks)..."
+    _DETECTOR_ODOM_TOPIC="${DETECTOR_ODOM_TOPIC:-/odometry_imu_base}"
+    if [ "$_DETECTOR_ODOM_TOPIC" = "/odometry_imu_base" ]; then
+        if ! pgrep -f "[p]erception_imu_base.py" >/dev/null; then
+            nohup /usr/bin/python3 "$ROBOT_CORE/tools/perception_imu_base.py" --ros-args \
+                -p odom_topic:="${PERCEPTION_IMU_TOPIC:-/imu_propagate}" \
+                -p reference_raw_topic:="${ODOM_TOPIC:-/odometry}" \
+                -p reference_base_topic:="$ODOM_BASE_TOPIC" \
+                > "$LOG_DIR/perception_imu_base.log" 2>&1 &
+        fi
+        if ! wait_topic "$_DETECTOR_ODOM_TOPIC" 30; then
+            echo "[失败] 高频感知里程计未就绪，查看 $LOG_DIR/perception_imu_base.log"
+            exit 1
+        fi
+    fi
+    export DETECTOR_ODOM_TOPIC="$_DETECTOR_ODOM_TOPIC"
+    echo "[1c/2] 启动 onboard_detector + FRS 桥接 ($_DETECTOR_ODOM_TOPIC -> /dynamic_obstacles/tracks；缓存匹配真实位姿，不插值；语义按源时间对齐)..."
     /usr/bin/python3 - "$_DETECTOR_YAML_SRC" "$LOG_DIR/detector.yaml" "$_SEMANTIC_ASSIST" "$_REQUIRE_SEMANTIC" "$DEPTH_REGISTRATION" <<'PY'
 import os, sys, yaml
 src, dst, sem, req, reg = sys.argv[1], sys.argv[2], sys.argv[3] == 'true', sys.argv[4] == 'true', sys.argv[5] == 'true'
 cfg = yaml.safe_load(open(src))
 p = cfg['/dynamic_detector']['ros__parameters']['onboard_detector']
-p['odom_topic'] = '/odometry_base'
+p['odom_topic'] = os.environ.get('DETECTOR_ODOM_TOPIC', '/odometry_imu_base')
+p['buffered_depth_odom_sync'] = True
+p['pose_allow_interpolation'] = False
+p['pose_match_tolerance'] = 0.01
+p['depth_pose_max_wait'] = 0.28
+p['max_observation_age'] = 0.30
+p['semantic_time_cache'] = sem
+p['person_aware_association'] = sem and os.environ.get('PERSON_ONLY', '1') == '1'
+p['recent_motion_resume'] = sem
+p['exact_depth_odom_sync'] = False
 p['ground_filter_enabled'] = os.environ.get('GROUND_FILTER_ENABLED', 'true').lower() in ('1', 'true', 'yes')
 p['ground_filter_mode'] = os.environ.get('GROUND_FILTER_MODE', 'map_prior')
 p['ground_map_topic'] = os.environ.get('GROUND_MAP_TOPIC', '/cloud_ground')
@@ -261,7 +285,10 @@ PY
     echo "      地面过滤：GROUND_FILTER_MODE=map_prior（默认），先验话题 ${GROUND_MAP_TOPIC:-/cloud_ground}"
     nohup "$_DETECTOR_BIN" --ros-args --params-file "$LOG_DIR/detector.yaml" \
         > "$LOG_DIR/detector.log" 2>&1 &
-    nohup /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" \
+    nohup /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" --ros-args \
+        -p unknown_seconds:=0.3 \
+        -p free_space_pose_source:=high_rate \
+        -p clear_pose_topic:="$_DETECTOR_ODOM_TOPIC" \
         > "$LOG_DIR/frs_bridge.log" 2>&1 &
 fi
 

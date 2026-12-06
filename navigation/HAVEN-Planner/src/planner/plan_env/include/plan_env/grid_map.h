@@ -96,6 +96,7 @@ struct MappingParameters {
      body_top_offset_: base_link 到机器人最高点(雷达顶)的距离,
      机器人包络顶部 = base_z + body_top_offset_ */
   double height_min_pass_, height_max_, ceiling_margin_, body_top_offset_;
+  double base_height_min_pass_{0.15}, base_height_max_{0.40}, base_ground_height_{0.0};
   // 仅静态仿真可开启：允许用已识别的天花板净空穿越下方未知体素。
   bool allow_unverified_ceiling_clearance_;
 
@@ -214,6 +215,8 @@ public:
   double queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
                             bool* clearance_verified = nullptr,
                             double radius = -1.0, double offset = -1.0);
+  void setGroundZ(double z_ground);
+  double getGroundZ() const { return mp_.ground_height_; }
 
   inline void boundIndex(Eigen::Vector3i& id);
   inline bool isUnknown(const Eigen::Vector3i& id);

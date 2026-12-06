@@ -96,7 +96,9 @@ echo " 日志目录: $LOG_DIR"
 echo "============================================"
 
 # ── 1. omni 推理节点（模型加载最慢，最先启动）──
-ros2 launch omni_node omni.launch.py > "$LOG_DIR/omni.log" 2>&1 &
+OELLM_LIB="$ROBOT_CORE/voice/llm_sdk/D-Robotics_LLM_S100_1.0.0_SDK/oellm_runtime/lib"
+LD_LIBRARY_PATH="${OELLM_LIB}:${LD_LIBRARY_PATH:-}" \
+    ros2 launch omni_node omni.launch.py > "$LOG_DIR/omni.log" 2>&1 &
 echo "omni $!" >> "$PIDFILE"
 echo "[1/6] omni_node 启动中 (加载 Qwen2.5-Omni-3B，需约1-2分钟)..."
 
@@ -137,11 +139,12 @@ python3 "$OMNI_BIN/tts_bridge.py" \
 echo "tts_bridge $!" >> "$PIDFILE"
 echo "[3/6] tts_bridge 已启动 (backend=$TTS_BACKEND)"
 
-# ── 4. 相机发布节点 ──
+# ── 4. 相机话题转发节点（强制仅订阅 336L 驱动 /camera/color/image_raw，不抢占 /dev/video*）──
 python3 "$OMNI_BIN/camera_pub.py" \
+    --ros-args -p source_mode:=ros \
     > "$LOG_DIR/camera.log" 2>&1 &
 echo "camera $!" >> "$PIDFILE"
-echo "[4/6] camera_pub 已启动"
+echo "[4/6] camera_pub 已启动 (source_mode=ros)"
 
 # ── 5. KWS 桥接（监听状态文件下降沿，注意传入正确的 commands 路径）──
 python3 "$OMNI_BIN/transformVL.py" \

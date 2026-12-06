@@ -44,8 +44,8 @@ BASE_FRAME=base_link
 ODOM_BASE_TOPIC=/odometry_base
 CAM_ROOT=camera_link
 # 336L camera_link -> camera_accel_gyro_optical_frame 平移取反（来自 calibration.json body_T_imu）
-B2C_XYZ="--x 0.014248 --y 0.007886 --z 0.001086"
-B2C_QUAT="--qx 0 --qy 0 --qz 0 --qw 1"
+B2C_XYZ="--x 0.096000 --y 0.000000 --z 0.290000"
+B2C_QUAT="--qx 0.000000 --qy 0.000000 --qz 0.000000 --qw 1.000000"
 ODOM_TF_NODE=/odom_to_tf
 ODOM_TF_PY=$ROBOT_CORE/tools/odom_to_tf.py
 ANCHOR_FILE=$ROBOT_CORE/data/rtabmap_maps/ground_anchor.txt

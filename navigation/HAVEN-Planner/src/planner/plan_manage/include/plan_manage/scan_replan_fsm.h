@@ -10,6 +10,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
@@ -102,6 +103,10 @@ namespace haven_planner
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
     rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr go2_execution_frozen_sub_;
+    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr leg_height_sub_;
+    double latest_leg_height_{-1.0};
+    double latest_leg_height_time_{-1.0};
+    double base_z_offset_{0.0322};
     rclcpp::Publisher<haven_planner_msgs::msg::Bspline>::SharedPtr bspline_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
     rclcpp::Publisher<haven_planner_msgs::msg::DataDisp>::SharedPtr data_disp_pub_;

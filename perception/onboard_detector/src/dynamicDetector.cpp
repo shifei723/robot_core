@@ -1,3 +1,4 @@
+#include <sstream>
 #include <rclcpp/rclcpp.hpp>
 #include <Eigen/Dense>
 #include <vector>
@@ -273,6 +274,26 @@ void DynamicDetector::initParam()
     requireSemanticSupport_ = this->declare_parameter<bool>(ns_ + ".require_semantic_support", false);
     semanticMaxAge_ = this->declare_parameter<double>(ns_ + ".semantic_max_age", 0.35);
     exactDepthOdomSync_ = this->declare_parameter<bool>(ns_ + ".exact_depth_odom_sync", false);
+    bufferedDepthOdomSync_ = declare_parameter<bool>(ns_+".buffered_depth_odom_sync",true);
+    semanticTimeCache_=declare_parameter<bool>(ns_+".semantic_time_cache",false);
+    personAwareAssociation_=declare_parameter<bool>(ns_+".person_aware_association",false);
+    recentMotionResume_=declare_parameter<bool>(ns_+".recent_motion_resume",false);
+    poseAllowInterpolation_=declare_parameter<bool>(ns_+".pose_allow_interpolation",false);
+    poseMatchTolerance_=declare_parameter<double>(ns_+".pose_match_tolerance",.01);
+    if(!std::isfinite(poseMatchTolerance_)||poseMatchTolerance_<=0||poseMatchTolerance_>.02)throw std::invalid_argument("Invalid actual-pose match tolerance");
+    poseMaxGap_ = declare_parameter<double>(ns_+".pose_interpolation_max_gap",.2);
+    syncMaxWait_ = declare_parameter<double>(ns_+".depth_pose_max_wait",.2);
+    maxObservationAge_ = declare_parameter<double>(ns_+".max_observation_age",.3);
+    trackRetainSeconds_ = declare_parameter<double>(ns_+".track_retention_seconds",.8);
+    if(!std::isfinite(poseMaxGap_)||!std::isfinite(syncMaxWait_)||!std::isfinite(maxObservationAge_)||!std::isfinite(trackRetainSeconds_)||
+       poseMaxGap_<=0||poseMaxGap_>.3||syncMaxWait_<=0||syncMaxWait_>.3||maxObservationAge_<=0||maxObservationAge_>.5||trackRetainSeconds_<maxObservationAge_||trackRetainSeconds_>1.5)
+        throw std::invalid_argument("Invalid bounded depth/pose synchronization configuration");
+    poseTimeBuffer_=PoseTimeBuffer(poseMaxGap_);
+    const int idCapacity=declare_parameter<int>(ns_+".track_id_capacity",256);
+    const double idReuseDelay=declare_parameter<double>(ns_+".track_id_reuse_delay",2.);
+    if(idCapacity<8||idCapacity>4096||!std::isfinite(idReuseDelay)||idReuseDelay<1.2||idReuseDelay>10.)throw std::invalid_argument("Invalid track ID pool settings");
+    trackIdPool_=TrackIdPool(idCapacity,idReuseDelay);
+
     eRAcc_ = this->declare_parameter<double>(ns_ + ".e_r_acc", 0.6);
     kfAvgFrames_ = this->declare_parameter<int>(ns_ + ".kalman_filter_averaging_frames", 10);
     forceDynaFrames_ = this->declare_parameter<int>(ns_ + ".frames_force_dynamic", 10);
@@ -334,12 +355,22 @@ void DynamicDetector::registerPub(){
 void DynamicDetector::registerCallback() {
     if (groundFilterEnabled_ && groundFilterMode_ == "map_prior") {
         groundTfBuffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
-        groundTfListener_ = std::make_shared<tf2_ros::TransformListener>(*groundTfBuffer_, this, false);
+        // A real dedicated TF executor; zero-timeout queries never block the sensor callbacks.
+        groundTfListener_ = std::make_shared<tf2_ros::TransformListener>(*groundTfBuffer_);
         // RTAB-Map's cloud_ground is a latched assembled map, not a live depth mask.
         auto groundQos = rclcpp::QoS(1).reliable().transient_local();
         groundMapSub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(groundMapTopic_, groundQos,
             std::bind(&DynamicDetector::groundMapCB, this, std::placeholders::_1));
     }
+    syncEventPub_=create_publisher<diagnostic_msgs::msg::DiagnosticArray>(ns_+"/timing/events",rclcpp::QoS(200));
+    timingPub_=create_publisher<diagnostic_msgs::msg::DiagnosticArray>(ns_+"/timing/status",10);
+    timingTimer_=create_wall_timer(std::chrono::seconds(1),std::bind(&DynamicDetector::publishTimingStatus,this));
+    if(localizationMode_==1 && bufferedDepthOdomSync_ && !exactDepthOdomSync_) {
+        bufferedDepthSub_=create_subscription<sensor_msgs::msg::Image>(depthTopicName_,rclcpp::SensorDataQoS().keep_last(8),std::bind(&DynamicDetector::bufferedDepthCB,this,std::placeholders::_1));
+        bufferedOdomSub_=create_subscription<nav_msgs::msg::Odometry>(odomTopicName_,rclcpp::SensorDataQoS().keep_last(64),std::bind(&DynamicDetector::bufferedOdomCB,this,std::placeholders::_1));
+        syncTimer_=create_wall_timer(std::chrono::milliseconds(10),std::bind(&DynamicDetector::drainDepthBuffer,this));
+        RCLCPP_INFO(get_logger(),"Buffered depth/pose sync: interpolation=%s, tolerance=%.3f, wait=%.3f, age=%.3f",poseAllowInterpolation_?"true":"false",poseMatchTolerance_,syncMaxWait_,maxObservationAge_);
+    } else {
     auto latestSensorQos = rmw_qos_profile_sensor_data;
     latestSensorQos.depth = 1;
     if (exactDepthOdomSync_) latestSensorQos.reliability = RMW_QOS_POLICY_RELIABILITY_RELIABLE;
@@ -385,6 +416,8 @@ void DynamicDetector::registerCallback() {
         return;
     }
 
+    } // explicit exact/legacy synchronizer
+
     // aligned depth subscription
     this->alignedDepthSub_ = this->create_subscription<sensor_msgs::msg::Image>(
         this->alignedDepthTopicName_, 10,
@@ -409,6 +442,117 @@ void DynamicDetector::registerCallback() {
     this->visTimer_ = this->create_wall_timer(
         std::chrono::duration<double>(this->dt_),
         std::bind(&DynamicDetector::visCB, this));
+}
+
+void DynamicDetector::resetTracking(const std::string& reason) {
+    boxHist_.clear();pcHist_.clear();filters_.clear();missedFrames_.clear();
+    positionHist_.clear();orientationHist_.clear();observationTimes_.clear();
+    trackedBBoxes_.clear();dynamicBBoxes_.clear();dynamicStates_.clear();
+    lastDetectionStampNs_=-1;newDetectFlag_=false;
+    ++trackResets_;lastResetReason_=reason;
+    RCLCPP_WARN(get_logger(),"Tracking reset: %s",reason.c_str());
+}
+
+void DynamicDetector::checkIngressClock() {
+    const double clock=now().seconds();
+    if(lastIngressClock_>=0 && clock<lastIngressClock_-.05) {
+        poseTimeBuffer_.clear();pendingDepth_.clear();lastAdmittedDepth_=-1.;semanticTimeBuffer_.clear();semanticResults_={};
+        resetTracking("ros_clock_rewind");depthImage_.release();depthHeader_={};
+    }
+    lastIngressClock_=clock;
+}
+
+void DynamicDetector::publishSyncEvent(const sensor_msgs::msg::Image::ConstSharedPtr image,double receipt,
+    const std::string& outcome,const std::string& reason,double delta,bool hasPose) {
+    ++syncReasons_[reason];
+    diagnostic_msgs::msg::DiagnosticArray msg;msg.header.stamp=now();
+    diagnostic_msgs::msg::DiagnosticStatus st;st.name=ns_+"/depth_pose_event";st.hardware_id="depth_pose_alignment";
+    st.level=outcome=="matched"?0:1;st.message=reason;
+    auto put=[&](const std::string& k,const std::string& v){diagnostic_msgs::msg::KeyValue kv;kv.key=k;kv.value=v;st.values.push_back(kv);};
+    const double stamp=rclcpp::Time(image->header.stamp).seconds(),clock=now().seconds();
+    put("outcome",outcome);put("depth_stamp",std::to_string(stamp));put("receipt",std::to_string(receipt));
+    put("wait_s",std::to_string(clock-receipt));put("source_age_s",std::to_string(clock-stamp));
+    put("pose_available",hasPose?"true":"false");put("pose_minus_depth_s",hasPose?std::to_string(delta):"nan");
+    msg.status.push_back(st);syncEventPub_->publish(msg);
+    if(outcome=="matched") {syncWaitMax_=std::max(syncWaitMax_,clock-receipt);syncWaitSum_+=clock-receipt;syncDeltaMax_=std::max(syncDeltaMax_,std::abs(delta));}
+}
+
+void DynamicDetector::bufferedDepthCB(const sensor_msgs::msg::Image::ConstSharedPtr image) {
+    checkIngressClock();++depthReceived_;const double clock=now().seconds();
+    const double time=rclcpp::Time(image->header.stamp).seconds();
+    if(time<=lastAdmittedDepth_+1e-6){publishSyncEvent(image,clock,"dropped","out_of_order_depth");return;}
+    if(clock-time>maxObservationAge_ || time>clock+.05) {
+        ++syncExpired_;publishSyncEvent(image,clock,"dropped",time>clock+.05?"future_depth_stamp":"depth_stale_on_arrival");return;
+    }
+    auto it=std::lower_bound(pendingDepth_.begin(),pendingDepth_.end(),time,[](const auto& p,double t){return rclcpp::Time(p.image->header.stamp).seconds()<t;});
+    if(it!=pendingDepth_.end() && std::abs(rclcpp::Time(it->image->header.stamp).seconds()-time)<1e-6){publishSyncEvent(image,clock,"dropped","duplicate_depth");return;}
+    pendingDepth_.insert(it,{image,clock});
+    while(pendingDepth_.size()>12){auto p=pendingDepth_.front();publishSyncEvent(p.image,p.receipt,"dropped","depth_queue_overflow");pendingDepth_.pop_front();++syncOverflow_;}
+    drainDepthBuffer();
+}
+
+void DynamicDetector::bufferedOdomCB(const nav_msgs::msg::Odometry::ConstSharedPtr odom) {
+    checkIngressClock();++poseReceived_;TimedPose pose;
+    pose.time=rclcpp::Time(odom->header.stamp).seconds();pose.frame=odom->header.frame_id;pose.child=odom->child_frame_id;
+    const auto& p=odom->pose.pose.position;const auto& q=odom->pose.pose.orientation;
+    pose.position={p.x,p.y,p.z};pose.orientation=Eigen::Quaterniond(q.w,q.x,q.y,q.z);
+    if(pose.time>now().seconds()+.05){++syncInvalidPose_;++syncReasons_["future_pose_stamp"];return;}
+    const auto result=poseTimeBuffer_.insert(pose);
+    if(result==PoseTimeBuffer::Insert::Invalid || result==PoseTimeBuffer::Insert::OldFrame){++syncInvalidPose_;++syncReasons_[result==PoseTimeBuffer::Insert::Invalid?"invalid_pose":"old_frame_pose"];return;}
+    if(result==PoseTimeBuffer::Insert::FrameChanged) {
+        resetTracking("odometry_frame_change");
+        for(const auto& d:pendingDepth_)publishSyncEvent(d.image,d.receipt,"dropped","pose_frame_changed");
+        pendingDepth_.clear();lastAdmittedDepth_=-1.;depthImage_.release();depthHeader_={};
+    }
+    drainDepthBuffer();
+}
+
+void DynamicDetector::drainDepthBuffer() {
+    checkIngressClock();const double clock=now().seconds();
+    sensor_msgs::msg::Image::ConstSharedPtr selected;TimedPose selectedPose;double selectedGap=0.,selectedReceipt=0.;
+    PoseTimeBuffer::Match selectedMatch=PoseTimeBuffer::Match::AwaitFuture;
+    for(auto it=pendingDepth_.begin();it!=pendingDepth_.end();) {
+        const double time=rclcpp::Time(it->image->header.stamp).seconds();
+        TimedPose pose;double gap=0.;const auto match=poseAllowInterpolation_?poseTimeBuffer_.sample(time,pose,gap):poseTimeBuffer_.nearest(time,poseMatchTolerance_,pose,gap);
+        const bool found=match==PoseTimeBuffer::Match::Exact || match==PoseTimeBuffer::Match::Nearest || match==PoseTimeBuffer::Match::Interpolated;
+        const bool hasPose=poseTimeBuffer_.size()>0;
+        std::string missing=!hasPose?"no_pose_received":(match==PoseTimeBuffer::Match::AwaitFuture?"pose_behind_depth":(match==PoseTimeBuffer::Match::BeforeHistory?"depth_before_pose_history":"pose_gap_exceeds_limit"));
+        if(time<=lastAdmittedDepth_+1e-6){publishSyncEvent(it->image,it->receipt,"dropped","depth_superseded",gap,hasPose);it=pendingDepth_.erase(it);++syncSuperseded_;continue;}
+        if(clock-time>maxObservationAge_ || clock-it->receipt>syncMaxWait_){
+            publishSyncEvent(it->image,it->receipt,"dropped",std::string(clock-time>maxObservationAge_?"source_age_expired/":"wait_timeout/")+missing,gap,hasPose);
+            it=pendingDepth_.erase(it);++syncExpired_;continue;
+        }
+        if(found) {
+            if(selected){publishSyncEvent(selected,selectedReceipt,"dropped","newer_matched_depth_selected",selectedGap,true);++syncSuperseded_;}
+            selected=it->image;selectedPose=pose;selectedGap=gap;selectedReceipt=it->receipt;selectedMatch=match;
+            it=pendingDepth_.erase(it);
+        } else ++it;
+    }
+    if(!selected)return;
+    auto odom=std::make_shared<nav_msgs::msg::Odometry>();odom->header=selected->header;
+    odom->header.stamp=rclcpp::Time(static_cast<int64_t>(selectedPose.time*1e9));
+    odom->header.frame_id=selectedPose.frame;odom->child_frame_id=selectedPose.child;
+    odom->pose.pose.position.x=selectedPose.position.x();odom->pose.pose.position.y=selectedPose.position.y();odom->pose.pose.position.z=selectedPose.position.z();
+    auto& q=odom->pose.pose.orientation;q.x=selectedPose.orientation.x();q.y=selectedPose.orientation.y();q.z=selectedPose.orientation.z();q.w=selectedPose.orientation.w();
+    depthOdomCB(selected,odom);lastAdmittedDepth_=rclcpp::Time(selected->header.stamp).seconds();lastPairGap_=selectedGap;
+    if(selectedMatch==PoseTimeBuffer::Match::Exact)++syncExact_;else if(selectedMatch==PoseTimeBuffer::Match::Nearest)++syncNearest_;else ++syncInterpolated_;
+    publishSyncEvent(selected,selectedReceipt,"matched",selectedMatch==PoseTimeBuffer::Match::Exact?"exact_pose":(selectedMatch==PoseTimeBuffer::Match::Nearest?"nearest_actual_pose":"interpolated_pose"),selectedGap,true);
+}
+
+void DynamicDetector::publishTimingStatus() {
+    diagnostic_msgs::msg::DiagnosticArray msg;msg.header.stamp=now();
+    diagnostic_msgs::msg::DiagnosticStatus status;status.name=ns_+"/timing";status.hardware_id="depth_pose_alignment";
+    const double age=lastDetectionStampNs_>=0?now().seconds()-double(lastDetectionStampNs_)*1e-9:-1.;
+    status.level=age>=0&&age<=maxObservationAge_?diagnostic_msgs::msg::DiagnosticStatus::OK:diagnostic_msgs::msg::DiagnosticStatus::WARN;
+    status.message=bufferedDepthOdomSync_&&!exactDepthOdomSync_&&localizationMode_==1?(poseAllowInterpolation_?"bounded_pose_interpolation":"buffered_nearest_actual_pose"):"explicit_legacy_sync";
+    auto put=[&](const std::string& k,const auto& v){diagnostic_msgs::msg::KeyValue kv;kv.key=k;kv.value=std::to_string(v);status.values.push_back(kv);};
+    put("depth_received",depthReceived_);put("pose_received",poseReceived_);put("matched_exact",syncExact_);put("matched_interpolated",syncInterpolated_);
+    put("matched_nearest",syncNearest_);put("matched_wait_max_s",syncWaitMax_);put("matched_wait_mean_s",syncWaitSum_/std::max(uint64_t(1),syncExact_+syncNearest_+syncInterpolated_));put("matched_delta_max_s",syncDeltaMax_);
+    for(const auto& reason:syncReasons_)put("reason/"+reason.first,reason.second);
+    put("expired_depth",syncExpired_);put("queue_overflow",syncOverflow_);put("invalid_pose",syncInvalidPose_);put("superseded_depth",syncSuperseded_);
+    put("pending_depth",pendingDepth_.size());put("cached_poses",poseTimeBuffer_.size());put("processed_age_s",age);put("last_pair_gap_s",lastPairGap_);put("tracking_resets",trackResets_);
+    diagnostic_msgs::msg::KeyValue reason;reason.key="last_reset_reason";reason.value=lastResetReason_;status.values.push_back(reason);
+    msg.status.push_back(status);timingPub_->publish(msg);
 }
 
 void DynamicDetector::depthPoseCB(
@@ -447,14 +591,13 @@ void DynamicDetector::depthOdomCB(
     const sensor_msgs::msg::Image::ConstSharedPtr img,
     const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
-    if (!odom->header.frame_id.empty()) this->worldFrameId_ = odom->header.frame_id;
     const double gap = (double(img->header.stamp.sec)-double(depthHeader_.stamp.sec)) +
         (double(img->header.stamp.nanosec)-double(depthHeader_.stamp.nanosec))*1e-9;
-    if (depthHeader_.stamp.sec != 0 && gap > 0.3) {
-        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
-        positionHist_.clear(); orientationHist_.clear(); observationTimes_.clear();
-        trackedBBoxes_.clear(); dynamicBBoxes_.clear();
-    }
+    if (depthHeader_.stamp.sec != 0 && gap <= 0.) return;
+    if (depthHeader_.stamp.sec != 0 && gap > trackRetainSeconds_) resetTracking("input_gap_exceeded_retention");
+    if (!worldFrameId_.empty() && !odom->header.frame_id.empty() && worldFrameId_!=odom->header.frame_id)
+        resetTracking("odometry_frame_change");
+    if (!odom->header.frame_id.empty()) this->worldFrameId_ = odom->header.frame_id;
     const auto& p=odom->pose.pose.position;
     const auto& q=odom->pose.pose.orientation;
     const Eigen::Vector3d translation(p.x,p.y,p.z);
@@ -467,9 +610,7 @@ void DynamicDetector::depthOdomCB(
         return;
     }
     if (!positionHist_.empty() && (translation-positionHist_.front()).norm()>1.) {
-        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
-        positionHist_.clear(); orientationHist_.clear(); observationTimes_.clear();
-        trackedBBoxes_.clear(); dynamicBBoxes_.clear();
+        resetTracking("localization_position_jump");
         RCLCPP_WARN(get_logger(), "Localization discontinuity: cleared old object tracks");
     }
     this->depthHeader_ = img->header;
@@ -519,8 +660,18 @@ void DynamicDetector::alignedDepthCB(const sensor_msgs::msg::Image::ConstSharedP
 }
 
 void DynamicDetector::yoloDetectionCB(const vision_msgs::msg::Detection2DArray::SharedPtr detections) {
-    if (semanticAssist_) semanticResults_ = *detections;
-    else this->yoloDetectionResults_ = *detections;
+    if (semanticAssist_) {
+        if(!semanticTimeCache_)semanticResults_=*detections;
+        else {
+            const double stamp=rclcpp::Time(detections->header.stamp).seconds();
+            auto it=std::lower_bound(semanticTimeBuffer_.begin(),semanticTimeBuffer_.end(),stamp,
+                [](const auto& a,double t){return rclcpp::Time(a.header.stamp).seconds()<t;});
+            if(it!=semanticTimeBuffer_.end()&&std::abs(rclcpp::Time(it->header.stamp).seconds()-stamp)<1e-6)*it=*detections;
+            else semanticTimeBuffer_.insert(it,*detections);
+            while(semanticTimeBuffer_.size()>60 || (!semanticTimeBuffer_.empty() &&
+                rclcpp::Time(semanticTimeBuffer_.back().header.stamp).seconds()-rclcpp::Time(semanticTimeBuffer_.front().header.stamp).seconds()>1.5))semanticTimeBuffer_.pop_front();
+        }
+    } else this->yoloDetectionResults_ = *detections;
 }
 
 
@@ -528,14 +679,20 @@ void DynamicDetector::detectionCB()
 {
     if (depthImage_.empty()) return;
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
-    if (observationAge > 0.3 || observationAge < -0.05) return;
+    if (observationAge > maxObservationAge_ || observationAge < -0.05) return;
     const int64_t stamp = int64_t(depthHeader_.stamp.sec) * 1000000000LL + depthHeader_.stamp.nanosec;
     if (stamp == lastDetectionStampNs_) return;
     if (lastDetectionStampNs_ > 0) {
         const double elapsed = double(stamp-lastDetectionStampNs_)*1e-9;
-        if (elapsed>0 && elapsed<=0.3) dt_=elapsed;
+        if (elapsed>0 && elapsed<=trackRetainSeconds_) dt_=elapsed;
     }
     lastDetectionStampNs_ = stamp;
+    if(semanticAssist_ && semanticTimeCache_) {
+        std::vector<double> times;for(const auto& item:semanticTimeBuffer_)times.push_back(rclcpp::Time(item.header.stamp).seconds());
+        const int index=nearestSemanticIndex(times,rclcpp::Time(depthHeader_.stamp).seconds(),semanticForegroundMaxAge_,.05);
+        if(index>=0){semanticResults_=semanticTimeBuffer_[index];++syncReasons_["semantic_source_time_matched"];}
+        else {semanticResults_={};++syncReasons_["semantic_source_time_unavailable"];}
+    }
     this->dbscanDetect();
     if (requireUVConfirmation_) this->uvDetect();
     if (!semanticAssist_) this->yoloDetectionTo3D();
@@ -548,17 +705,13 @@ void DynamicDetector::detectionCB()
 void DynamicDetector::trackingCB()
 {
     if (!newDetectFlag_) return;
+    std::set<int> alive;for(const auto& h:boxHist_)if(!h.empty())alive.insert(int(h.front().id));
+    trackIdPool_.synchronize(alive,observationTimes_.front());
     std::vector<int> bestMatch;
     this->boxAssociation(bestMatch);
-    if (!bestMatch.empty()) {
-        this->kalmanFilterAndUpdateHist(bestMatch);
-    } else {
-        this->boxHist_.clear();
-        this->pcHist_.clear();
-        this->filters_.clear();
-        this->missedFrames_.clear();
-        this->trackedBBoxes_.clear();
-    }
+    this->kalmanFilterAndUpdateHist(bestMatch);
+    alive.clear();for(const auto& h:boxHist_)if(!h.empty())alive.insert(int(h.front().id));
+    trackIdPool_.synchronize(alive,observationTimes_.front());
 }
 
 int DynamicDetector::semanticSupport(size_t track) {
@@ -733,6 +886,7 @@ void DynamicDetector::classifyGeometryMotion() {
         current.semantic_grace = false;
         auto& dynamicState=dynamicStates_[int(current.id)];
         bool movingEvidence=false, stationaryEvidence=false, continuingMotion=false;
+        bool resumeRecentIdentity=false;
         if (isCoasting) {
             current.is_dynamic = wasDynamic;
             if (i < trackedBBoxes_.size()) {
@@ -798,6 +952,14 @@ void DynamicDetector::classifyGeometryMotion() {
                     for(const auto& sample:coreSamples) {lo=lo.cwiseMin(sample.center);hi=hi.cwiseMax(sample.center);}
                     continuingMotion=(hi-lo).norm()>=.03;
                 }
+                if(recentMotionResume_ && semanticSupports[i]==1) {
+                    std::vector<CoreMotionSample> recent;
+                    for(const auto& sample:coreSamples)if(stateTime-sample.time<=.45)recent.push_back(sample);
+                    const auto shortMotion=fitCoreMotion(recent);
+                    resumeRecentIdentity=canResumeRecentIdentity(dynamicState.last_motion,stateTime,
+                        trackRetainSeconds_,true,shortMotion.accepted(kfVelocity,dynaVelThresh_));
+                    if(resumeRecentIdentity) {continuingMotion=true;++syncReasons_["same_id_recent_motion_resume"];}
+                }
                 const double stationarySpeed=0.7*dynaVelThresh_;
                 stationaryEvidence=coreSamples.size()>=5 && core.span>=.2 && core.span<=2. &&
                     core.residual<=.04 && core.velocity.norm()<stationarySpeed &&
@@ -828,7 +990,7 @@ void DynamicDetector::classifyGeometryMotion() {
         if(semanticHoldEnabled_) {
             const bool requireSemantic=semanticAssist_ && requireSemanticSupport_;
             current.is_dynamic=dynamicState.update(stateTime,requireSemantic,current.sem_support==1,
-                movingEvidence,stationaryEvidence,recentHits>=2,dynamicStateConfig_);
+                movingEvidence,stationaryEvidence,recentHits>=2 || resumeRecentIdentity,dynamicStateConfig_);
             current.semantic_grace=dynamicState.semantic_grace;
         }
         if (i < trackedBBoxes_.size()) {
@@ -1035,10 +1197,10 @@ void DynamicDetector::visCB(){
         return;
     }
     const double observationAge = (now()-rclcpp::Time(depthHeader_.stamp)).seconds();
-    if (observationAge > 0.8 || observationAge < -0.05) {
+    if (observationAge > trackRetainSeconds_ || observationAge < -0.05) {
         dynamicBBoxes_.clear(); trackedBBoxes_.clear(); filteredPoints_.clear(); removedGroundPoints_.clear();
         semanticForegroundPoints_.clear();semanticForegroundBoxes_.clear();
-        boxHist_.clear(); pcHist_.clear(); filters_.clear(); missedFrames_.clear();
+        if(!boxHist_.empty())resetTracking("synchronized_observation_expired");
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
             "No fresh synchronized camera pose: dynamic classification suspended");
     }
@@ -1299,22 +1461,9 @@ void DynamicDetector::yoloDetectionTo3D(){
 void DynamicDetector::boxAssociation(std::vector<int>& bestMatch){
     int numObjs = this->filteredBBoxes_.size();
     
-    if (this->boxHist_.size() == 0){ // initialize new bounding box history if no history exists
-        this->boxHist_.resize(numObjs);
-        this->pcHist_.resize(numObjs);
-        this->missedFrames_.assign(numObjs, 0);
-        bestMatch.resize(this->filteredBBoxes_.size(), -1); // first detection no match
-        for (int i=0 ; i<numObjs ; ++i){
-            // initialize history for bbox, pc and KF
-            this->filteredBBoxes_[i].id = nextTrackId_++;
-            this->boxHist_[i].push_back(this->filteredBBoxes_[i]);
-            this->pcHist_[i].push_back(this->filteredPcClusters_[i]);
-            MatrixXd states, A, B, H, P, Q, R;       
-            this->kalmanFilterMatrixAcc(this->filteredBBoxes_[i], states, A, B, H, P, Q, R);
-            onboardDetector::kalman_filter newFilter;
-            newFilter.setup(states, A, B, H, P, Q, R);
-            this->filters_.push_back(newFilter);
-        }
+    if (this->boxHist_.empty()) {
+        // New histories/filters/identities are initialized exactly once below.
+        bestMatch.assign(numObjs,-1);
     }
     else{
         // start association only if a new detection is available
@@ -1386,6 +1535,17 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
             const Eigen::Vector3d delta(current.x-previous.x, current.y-previous.y, current.z-previous.z);
             const double extent = std::max<double>(0.2, std::sqrt(previous.x_width*previous.x_width + previous.y_width*previous.y_width));
             const double gate = std::max(0.50, std::min(1.0, 0.25 + 0.5*extent));
+            const auto& old=boxHist_[j].front();
+            const bool personPair=personAwareAssociation_ && current.semantic_candidate &&
+                (old.semantic_candidate || old.sem_support==1);
+            if(personPair) {
+                const double age=observationTimes_.front()-old.last_observed_stamp;
+                auto score=personAssociationScore(center,Eigen::Vector2d(previous.x,previous.y),
+                    Eigen::Vector2d(old.obs_x,old.obs_y),age,trackRetainSeconds_,
+                    current.z,current.z_width,old.z,old.z_width);
+                if(score)candidates.push_back({int(i),int(j),*score});
+                continue;
+            }
             if (!delta.allFinite() || delta.norm() > gate) continue;
             const double iou = calBoxIOU(current, previous);
             const double score = (std::isfinite(iou) ? iou : 0.) + 0.25*std::exp(-delta.squaredNorm()/(gate*gate)) +
@@ -1399,6 +1559,9 @@ void DynamicDetector::findBestMatch(const std::vector<Eigen::VectorXd>& propedBo
         if (bestMatch[candidate.current] < 0 && !used[candidate.previous]) {
             bestMatch[candidate.current] = candidate.previous;
             used[candidate.previous] = true;
+            if(candidate.score>=2.) {
+                ++syncReasons_[boxHist_[candidate.previous].front().is_coast?"person_same_id_reacquired":"person_anchor_association"];
+            }
         }
     }
 }
@@ -1427,6 +1590,11 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
     int numObjs = this->filteredBBoxes_.size();
 
     for (int i=0 ; i<numObjs ; i++){
+        TrackIdentity fresh;
+        if(bestMatch[i]<0) {
+            fresh=trackIdPool_.allocate(observationTimes_.front());
+            if(fresh.slot<0){RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),5000,"Track ID pool exhausted; new candidate skipped");continue;}
+        }
         onboardDetector::box3D newEstimatedBBox; // from kalman filter
 
         // inheret history. push history one by one
@@ -1447,14 +1615,18 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
             Eigen::MatrixXd Z;
             this->getKalmanObservationAcc(obsBox, bestMatch[i], Z);
             MatrixXd dynamics=MatrixXd::Identity(6,6);
-            dynamics(0,2)=dt_; dynamics(1,3)=dt_;
-            dynamics(0,4)=0.5*dt_*dt_; dynamics(1,5)=0.5*dt_*dt_;
-            dynamics(2,4)=dt_; dynamics(3,5)=dt_;
+            const auto& previous=boxHist_[bestMatch[i]].front();
+            const double filterDt=previous.is_coast && previous.last_observed_stamp>=0 ?
+                observationTimes_.front()-previous.last_observed_stamp : dt_;
+            dynamics(0,2)=filterDt; dynamics(1,3)=filterDt;
+            dynamics(0,4)=0.5*filterDt*filterDt; dynamics(1,5)=0.5*filterDt*filterDt;
+            dynamics(2,4)=filterDt; dynamics(3,5)=filterDt;
             filtersTemp.back().setA(dynamics);
             filtersTemp.back().estimate(Z, MatrixXd::Zero(6,1));
             
             int size = 6;
             newEstimatedBBox.id = this->boxHist_[bestMatch[i]][0].id;
+            newEstimatedBBox.track_generation = this->boxHist_[bestMatch[i]][0].track_generation;
             newEstimatedBBox.x = filtersTemp.back().output(0);
             newEstimatedBBox.y = filtersTemp.back().output(1);
             newEstimatedBBox.z = currDetectedBBox.z;
@@ -1495,36 +1667,46 @@ void DynamicDetector::kalmanFilterAndUpdateHist(const std::vector<int>& bestMatc
             newEstimatedBBox.obs_x = obsBox.x;
             newEstimatedBBox.obs_y = obsBox.y;
             newEstimatedBBox.is_coast = false;
-            newEstimatedBBox.id = boxHistTemp.back().empty() ? nextTrackId_++ : boxHistTemp.back().front().id;
+            newEstimatedBBox.id = fresh.slot;
+            newEstimatedBBox.track_generation = fresh.generation;
             
         }
 
+        // Metadata belongs to this processed observation, not the visualization timer.
+        newEstimatedBBox.state_stamp = observationTimes_.front();
+        newEstimatedBBox.last_observed_stamp = newEstimatedBBox.state_stamp;
+        const auto& covariance = filtersTemp.back().covariance();
+        newEstimatedBBox.covariance_valid = covariance.rows() >= 4;
+        if(newEstimatedBBox.covariance_valid)for(int a=0;a<4;++a)for(int c=0;c<4;++c)
+            newEstimatedBBox.covariance_xyv[a*4+c] = .5*(covariance(a,c)+covariance(c,a));
+
         // pop old data if len of hist > size limit
-        if (int(boxHistTemp[i].size()) == this->histSize_){
-            boxHistTemp[i].pop_back();
-            pcHistTemp[i].pop_back();
+        if (int(boxHistTemp.back().size()) == this->histSize_){
+            boxHistTemp.back().pop_back();
+            pcHistTemp.back().pop_back();
         }
 
         // push new data into history
-        boxHistTemp[i].push_front(newEstimatedBBox); 
-        pcHistTemp[i].push_front(this->filteredPcClusters_[i]);
+        boxHistTemp.back().push_front(newEstimatedBBox);
+        pcHistTemp.back().push_front(this->filteredPcClusters_[i]);
 
         // update new tracked bounding boxes
         trackedBBoxesTemp.push_back(newEstimatedBBox);
     }
 
-    // Coast unmatched established tracks for up to 4 frames to prevent ID/KF reset on brief occlusion
-    constexpr int kMaxCoastFrames = 4;
+    // Retention is in source seconds, independent of frame rate and missing detections.
     for (size_t j = 0; j < this->boxHist_.size(); ++j) {
         if (prevMatched[j] || this->boxHist_[j].size() < 3) continue;
         const int nextMissed = (j < this->missedFrames_.size() ? this->missedFrames_[j] : 0) + 1;
-        if (nextMissed > kMaxCoastFrames) continue;
+        const auto& previous=boxHist_[j].front();
+        if(!retainTrackAcrossGap(observationTimes_.front(),previous.last_observed_stamp,trackRetainSeconds_))continue;
 
         auto histCopy = this->boxHist_[j];
         auto pcCopy = this->pcHist_[j];
         auto filterCopy = this->filters_[j];
         onboardDetector::box3D coastBox = histCopy.front();
         coastBox.is_coast = true;
+        coastBox.state_stamp = observationTimes_.front();
         coastBox.x += coastBox.Vx * this->dt_;
         coastBox.y += coastBox.Vy * this->dt_;
         coastBox.Vx *= 0.92;
@@ -1640,7 +1822,12 @@ void DynamicDetector::getKalmanObservationVel(const onboardDetector::box3D& curr
     if (historySize < k){
         k = historySize;
     }
-    onboardDetector::box3D prevMatchBBox = this->boxHist_[bestMatchIdx][k-1];
+    int previousIndex=-1, realCount=0;
+    for(int j=0;j<historySize;++j)if(!boxHist_[bestMatchIdx][j].is_coast) {
+        previousIndex=j;if(++realCount>=k)break;
+    }
+    if(previousIndex<0)return;
+    onboardDetector::box3D prevMatchBBox = this->boxHist_[bestMatchIdx][previousIndex];
 
     Z(2) = (currDetectedBBox.x-prevMatchBBox.x)/(this->dt_*k);
     Z(3) = (currDetectedBBox.y-prevMatchBBox.y)/(this->dt_*k);
@@ -1674,8 +1861,8 @@ void DynamicDetector::getKalmanObservationAcc(const onboardDetector::box3D& curr
 
     Z(0) = currDetectedBBox.x;
     Z(1) = currDetectedBBox.y;
-    const double elapsed=observationTimes_.size()>size_t(k) ?
-        observationTimes_[0]-observationTimes_[k] : dt_*k;
+    const double elapsed=prevMatchBBox.last_observed_stamp>=0 ?
+        observationTimes_.front()-prevMatchBBox.last_observed_stamp : dt_*k;
     if (elapsed<=0) return;
     Z(2) = (currDetectedBBox.x - prevMatchBBox.x) / elapsed;
     Z(3) = (currDetectedBBox.y - prevMatchBBox.y) / elapsed;
@@ -2209,7 +2396,15 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
     line.color.a = 1.0;
     line.lifetime = rclcpp::Duration::from_seconds(0.3);
     
+    // An empty complete snapshot still carries the last processed source time.
+    visualization_msgs::msg::Marker clear;
+    clear.header = line.header;
+    if(lastDetectionStampNs_>0)clear.header.stamp = rclcpp::Time(lastDetectionStampNs_);
+    clear.action = visualization_msgs::msg::Marker::DELETEALL;
+    lines.markers.push_back(clear);
     for(size_t i = 0; i < boxes.size(); i++){
+        line.header.stamp = depthHeader_.stamp;
+        if(boxes[i].state_stamp>=0)line.header.stamp = rclcpp::Time(int64_t(boxes[i].state_stamp*1e9));
         line.points.clear();
         line.id = int(boxes[i].id);
         // visualization msgs
@@ -2220,6 +2415,12 @@ void DynamicDetector::publish3dBox(const std::vector<box3D>& boxes, const rclcpp
             " dyn " + std::to_string(boxes[i].is_dynamic ? 1 : 0) +
             " grace " + std::to_string(boxes[i].semantic_grace ? 1 : 0) +
             " fg " + std::to_string(boxes[i].semantic_candidate ? 1 : 0);
+        if(boxes[i].state_stamp>=0) {
+            std::ostringstream metadata;metadata<<std::setprecision(16)<<" st "<<boxes[i].state_stamp<<" ot "<<boxes[i].last_observed_stamp;
+            if(boxes[i].covariance_valid){metadata<<" cov ";for(int j=0;j<16;++j){if(j)metadata<<",";metadata<<boxes[i].covariance_xyv[j];}}
+            if(boxes[i].track_generation>0)metadata<<" uid "<<trackSession_<<"_"<<int(boxes[i].id)<<"_"<<boxes[i].track_generation;
+            line.text += metadata.str();
+        }
         double x = boxes[i].x; 
         double y = boxes[i].y; 
         double z = boxes[i].z;

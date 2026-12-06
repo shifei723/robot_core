@@ -47,6 +47,7 @@ namespace onboardDetector{
 
         // read output from the state
         double output(int state_index);
+        const MatrixXd& covariance() const { return P; }
     };
 }
 

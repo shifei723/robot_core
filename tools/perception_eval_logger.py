@@ -11,11 +11,14 @@ import argparse
 import csv
 import datetime
 import html
+import hashlib
 import json
 import math
 import os
 import re
 import signal
+import shutil
+import uuid
 import subprocess
 import threading
 import time
@@ -27,6 +30,7 @@ from rclpy.node import Node
 from visualization_msgs.msg import Marker, MarkerArray
 from vision_msgs.msg import Detection2DArray
 from haven_planner_msgs.msg import DynamicObstacleArray
+from frs_bridge_core import observation_identity
 
 _TEXT_RE = re.compile(
     r'Vx\s+([+-]?\d+(?:\.\d+)?)\s+Vy\s+([+-]?\d+(?:\.\d+)?)'
@@ -40,7 +44,7 @@ FRAME_HEADER = [
     'raw_box_x', 'raw_box_y', 'obs_x', 'obs_y',
     'kf_vx', 'kf_vy', 'kf_speed',
     'frs_vx', 'frs_vy', 'frs_speed',
-    'frs_horizon_1_5s_hx', 'frs_horizon_1_5s_hy',
+    'frs_horizon_1_5s_hx', 'frs_horizon_1_5s_hy', 'track_uid',
 ]
 SYS_HEADER = ['t_wall', 'depth_fps', 'yolo_fps', 'cpu_percent', 'mem_used_mb']
 
@@ -61,9 +65,97 @@ BAG_TOPICS = [
     '/camera/color/image_raw',
     '/camera/color/camera_info',
     '/odometry_base',
+    '/odometry',
+    '/imu_propagate',
+    '/odometry_imu_base',
+    '/camera/gyro_accel/sample',
+    '/onboard_detector/timing/status',
+    '/onboard_detector/timing/events',
+    '/onboard_detector/semantic_foreground_cloud',
     '/tf',
     '/tf_static',
 ]
+
+
+# Optional full VINS reprocessing input; off by default to limit image-recording load.
+if os.environ.get('PERCEPTION_RECORD_VIO_INPUTS', '0').lower() in ('1', 'true', 'yes'):
+    BAG_TOPICS += ['/camera/left_ir/image_raw', '/camera/right_ir/image_raw',
+                   '/camera/left_ir/camera_info', '/camera/right_ir/camera_info']
+
+# Keep the legacy full profile, with explicit replay scope for lighter recordings.
+LIGHT_BAG_TOPICS = [
+    '/onboard_detector/ground_filter/status',
+    '/onboard_detector/tracked_bboxes',
+    '/onboard_detector/dynamic_bboxes',
+    '/detection/semantic_boxes',
+    '/dynamic_obstacles/tracks',
+    '/planning/frs_markers',
+    '/camera/depth/camera_info',
+    '/camera/color/camera_info',
+    '/odometry_base', '/odometry', '/imu_propagate', '/odometry_imu_base',
+    '/camera/gyro_accel/sample',
+    '/onboard_detector/timing/status', '/onboard_detector/timing/events',
+    '/tf', '/tf_static',
+]
+DENSE_OUTPUT_TOPICS = [
+    '/onboard_detector/ground_points',
+    '/onboard_detector/filtered_depth_cloud',
+    '/onboard_detector/dynamic_point_cloud',
+    '/onboard_detector/semantic_foreground_cloud',
+]
+CAPTURE_BAG_TOPICS = [
+    '/camera/color/image_raw', '/camera/color/camera_info',
+    '/camera/depth/image_raw', '/camera/depth/camera_info',
+    '/camera/left_ir/image_raw', '/camera/left_ir/camera_info',
+    '/camera/right_ir/image_raw', '/camera/right_ir/camera_info',
+    '/camera/gyro_accel/sample', '/tf_static',
+]
+RECORD_PROFILE_LABELS = {
+    'light': '轻量结果', 'rgbd': 'RGB-D 回放', 'full': '完整诊断', 'capture': '原始传感器采集',
+}
+
+def recording_topics(profile):
+    if profile == 'capture':
+        return list(CAPTURE_BAG_TOPICS)
+    if profile == 'light':
+        return list(LIGHT_BAG_TOPICS)
+    if profile == 'rgbd':
+        return [topic for topic in BAG_TOPICS if topic not in DENSE_OUTPUT_TOPICS]
+    if profile == 'full':
+        return list(BAG_TOPICS)
+    raise ValueError('无效的录制档位')
+
+
+def recording_scope(profile, with_bag):
+    if not with_bag:
+        return 'csv_only'
+    return {'light': 'tracks_and_frs', 'rgbd': 'rgbd_perception',
+            'full': 'complete_debug', 'capture': 'raw_sensor_inputs'}[profile]
+
+
+def save_recording_configs(active_dir):
+    root = os.environ.get('ROBOT_CORE', '/data/robot_core')
+    source = os.path.join(root, 'perception/visual_dynamic_perception/runtime/336l')
+    saved, missing = [], []
+    for name in ['calibration.json', 'left.yaml', 'right.yaml', 'vins.yaml', 'detector.yaml']:
+        src = os.path.join(source, name)
+        if not os.path.isfile(src):
+            missing.append(name)
+            continue
+        target = os.path.join(active_dir, 'config_snapshot')
+        os.makedirs(target, exist_ok=True)
+        dst = os.path.join(target, name)
+        shutil.copy2(src, dst)
+        with open(dst, 'rb') as fp:
+            digest = hashlib.sha256(fp.read()).hexdigest()
+        saved.append({'source': src, 'saved_as': 'config_snapshot/' + name, 'sha256': digest})
+    return {'saved': saved, 'missing': missing}
+
+
+def bag_record_command(bag_dir, topics):
+    # Give live localization/perception scheduling priority under contention.
+    # This does not guarantee lossless recording when the machine is overloaded.
+    return ['nice', '-n', '5', 'ros2', 'bag', 'record', '-o', str(bag_dir)] + list(topics)
 
 
 def _read_proc_cpu():
@@ -105,6 +197,7 @@ class PerceptionEvalLogger(Node):
 
         self._lock = threading.Lock()
         self.recording = False
+        self._finalizing_dirs = set()
         self.exp_name = 'S1_ours'
         self.active_dir = ''
         self.start_wall = 0.0
@@ -116,6 +209,7 @@ class PerceptionEvalLogger(Node):
         self._sys_writer = None
         self._bag_proc = None
         self.record_bag = False
+        self.record_profile = 'light'
 
         # 最新下游状态缓存
         self._frs_tracks = {}  # id_suffix -> (vx, vy, speed)
@@ -141,10 +235,17 @@ class PerceptionEvalLogger(Node):
 
         self.get_logger().info(f'PerceptionEvalLogger ready | output root: {self.out_root}')
 
-    def start_recording(self, name: str, with_bag: bool = False) -> dict:
+    def start_recording(self, name: str, with_bag: bool = False, profile: str = 'light') -> dict:
         with self._lock:
             if self.recording:
                 return {'ok': False, 'error': '已经在录制中'}
+            if self._finalizing_dirs:
+                return {'ok': False, 'error': '录包正在写入收尾，请稍后再开始'}
+            try:
+                topics = recording_topics(profile)
+            except ValueError as exc:
+                return {'ok': False, 'error': str(exc)}
+            self.record_profile = profile
             self.exp_name = _sanitize_name(name)
             ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
             folder = f'{self.exp_name}_{ts}'
@@ -160,15 +261,27 @@ class PerceptionEvalLogger(Node):
             self.frame_rows = 0
             self.sys_rows = 0
             self.record_bag = bool(with_bag)
+            configs = save_recording_configs(self.active_dir)
+            with open(os.path.join(self.active_dir, 'capture_manifest.json'), 'w') as manifest:
+                json.dump({'requested_topics': topics if self.record_bag else [],
+                           'record_profile': profile, 'record_profile_label': RECORD_PROFILE_LABELS[profile],
+                           'has_rgbd_inputs': self.record_bag and profile != 'light',
+                           'replay_scope': recording_scope(profile, self.record_bag),
+                           'requires_offline_localization': profile == 'capture',
+                           'config_snapshot': configs,
+                           'recorder_nice_increment': 5,
+                           'high_rate_pose_topic': '/odometry_imu_base' if '/odometry_imu_base' in topics else None,
+                           'pose_interpolation': False, 'raw_vio_images_requested':
+                           self.record_bag and '/camera/left_ir/image_raw' in topics}, manifest, indent=2)
             if self.record_bag:
                 bag_dir = os.path.join(self.active_dir, 'raw_bag')
-                bag_log = open(os.path.join(self.active_dir, 'bag_record.log'), 'w')
-                cmd = ['ros2', 'bag', 'record', '-o', bag_dir] + BAG_TOPICS
-                self._bag_proc = subprocess.Popen(
-                    cmd, stdout=bag_log, stderr=subprocess.STDOUT, start_new_session=True)
+                cmd = bag_record_command(bag_dir, topics)
+                with open(os.path.join(self.active_dir, 'bag_record.log'), 'w') as bag_log:
+                    self._bag_proc = subprocess.Popen(
+                        cmd, stdout=bag_log, stderr=subprocess.STDOUT, start_new_session=True)
             self.recording = True
             self.get_logger().info(f'开始录制实验: {self.active_dir} (bag={self.record_bag})')
-            return {'ok': True, 'dir': folder, 'bag': self.record_bag}
+            return {'ok': True, 'dir': folder, 'bag': self.record_bag, 'profile': profile, 'replay_scope': recording_scope(profile, self.record_bag)}
 
     def stop_recording(self) -> dict:
         bag_proc = None
@@ -188,6 +301,7 @@ class PerceptionEvalLogger(Node):
             self._bag_proc = None
             self.record_bag = False
             saved = os.path.basename(self.active_dir)
+            self._finalizing_dirs.add(saved)
             rows = self.frame_rows
         if bag_proc is not None and bag_proc.poll() is None:
             try:
@@ -196,16 +310,28 @@ class PerceptionEvalLogger(Node):
             except Exception:
                 try:
                     os.killpg(os.getpgid(bag_proc.pid), signal.SIGKILL)
+                    bag_proc.wait(timeout=2.0)
                 except Exception:
                     pass
+        with self._lock:
+            if bag_proc is None or bag_proc.poll() is not None:
+                self._finalizing_dirs.discard(saved)
+            else:
+                return {'ok': False, 'error': '录包进程仍未退出，已禁止删除该实验'}
         self.get_logger().info(f'停止录制: {saved} ({rows} 行)')
         return {'ok': True, 'dir': saved, 'rows': rows}
 
     def rename_experiment(self, old_folder: str, new_name: str) -> dict:
+        if not isinstance(old_folder, str) or not old_folder or old_folder.startswith('.') or any(c in old_folder for c in ('/', '\\', '\x00')):
+            return {'ok': False, 'error': '实验目录名称无效'}
         with self._lock:
             if self.recording and os.path.basename(self.active_dir) == old_folder:
                 return {'ok': False, 'error': '不能重命名正在录制的目录'}
-            old_path = os.path.join(self.out_root, os.path.basename(old_folder))
+            if old_folder in self._finalizing_dirs:
+                return {'ok': False, 'error': '录包正在写入收尾，不能重命名'}
+            old_path = os.path.join(os.path.realpath(self.out_root), old_folder)
+            if os.path.islink(old_path) or os.path.realpath(old_path) != old_path:
+                return {'ok': False, 'error': '不允许重命名链接目录'}
             if not os.path.isdir(old_path):
                 return {'ok': False, 'error': '目录不存在'}
             clean = _sanitize_name(new_name)
@@ -215,15 +341,53 @@ class PerceptionEvalLogger(Node):
             os.rename(old_path, new_path)
             return {'ok': True, 'new_folder': clean}
 
+    def delete_experiment(self, folder: str) -> dict:
+        # Validate an exact direct child: never accept a basename-stripped path,
+        # symlink, output root itself, or a directory not listed as an experiment.
+        if not isinstance(folder, str) or not folder or folder.startswith('.') or any(c in folder for c in ('/', '\\', '\x00')):
+            return {'ok': False, 'error': '实验目录名称无效'}
+        with self._lock:
+            if (self.recording and os.path.basename(self.active_dir) == folder) or folder in self._finalizing_dirs:
+                return {'ok': False, 'error': '不能删除正在录制或写入收尾的实验'}
+            root = os.path.realpath(self.out_root)
+            path = os.path.join(root, folder)
+            if os.path.islink(path) or os.path.realpath(path) != path:
+                return {'ok': False, 'error': '不允许删除链接目录'}
+            frames = os.path.join(path, 'frames.csv')
+            if not os.path.isdir(path) or not os.path.isfile(frames) or os.path.islink(frames):
+                return {'ok': False, 'error': '实验不存在或不是有效的录制目录'}
+            # Atomically detach this directory before unlocking. Slow filesystem
+            # deletion must not block ROS callbacks or status requests.
+            staging = os.path.join(root, '.deleting-' + uuid.uuid4().hex)
+            try:
+                os.rename(path, staging)
+            except OSError:
+                return {'ok': False, 'error': '无法删除实验，请检查目录权限后重试'}
+        try:
+            shutil.rmtree(staging)
+        except OSError:
+            # Preserve the remaining files under their original name if possible.
+            with self._lock:
+                if not os.path.lexists(path):
+                    try:
+                        os.rename(staging, path)
+                    except OSError:
+                        pass
+            return {'ok': False, 'error': '删除未完成；请检查磁盘权限，剩余数据已保留'}
+        self.get_logger().info(f'删除录制实验: {folder}')
+        return {'ok': True, 'deleted_folder': folder}
+
     def get_status(self) -> dict:
         with self._lock:
             elapsed = (time.time() - self.start_wall) if self.recording else 0.0
             exps = []
             if os.path.isdir(self.out_root):
                 for entry in sorted(os.listdir(self.out_root), reverse=True):
+                    if entry.startswith('.'):
+                        continue
                     p = os.path.join(self.out_root, entry)
                     fcsv = os.path.join(p, 'frames.csv')
-                    if os.path.isdir(p) and os.path.isfile(fcsv):
+                    if not os.path.islink(p) and os.path.isdir(p) and os.path.isfile(fcsv) and not os.path.islink(fcsv):
                         size_kb = round(os.path.getsize(fcsv) / 1024.0, 1)
                         bag_dir = os.path.join(p, 'raw_bag')
                         bag_mb = 0.0
@@ -234,10 +398,13 @@ class PerceptionEvalLogger(Node):
                                 if os.path.isfile(os.path.join(bag_dir, f))
                             )
                             bag_mb = round(bag_bytes / (1024.0 * 1024.0), 1)
-                        exps.append({'folder': entry, 'size_kb': size_kb, 'bag_mb': bag_mb})
+                        busy = (self.recording and os.path.basename(self.active_dir) == entry) or entry in self._finalizing_dirs
+                        exps.append({'folder': entry, 'size_kb': size_kb, 'bag_mb': bag_mb, 'deletable': not busy, 'busy': busy})
             return {
                 'recording': self.recording,
                 'record_bag': self.record_bag,
+                'record_profile': getattr(self, 'record_profile', 'light'),
+                'record_profile_label': RECORD_PROFILE_LABELS[getattr(self, 'record_profile', 'light')],
                 'exp_name': self.exp_name,
                 'active_folder': os.path.basename(self.active_dir) if self.recording else '',
                 'elapsed_s': round(elapsed, 1),
@@ -316,7 +483,7 @@ class PerceptionEvalLogger(Node):
 
                 frs_vx = frs_vy = frs_speed = 0.0
                 hx = hy = 0.0
-                key1 = f'onboard_{m.id if m.id else idx}'
+                key1 = observation_identity(m.id, m.text)
                 key2 = f'onboard_{m.id}_{idx}'
                 if key1 in frs_tracks:
                     frs_vx, frs_vy, frs_speed = frs_tracks[key1]
@@ -335,7 +502,7 @@ class PerceptionEvalLogger(Node):
                         f'{raw_x:.4f}', f'{raw_y:.4f}', f'{obs_x:.4f}', f'{obs_y:.4f}',
                         f'{kf_vx:.4f}', f'{kf_vy:.4f}', f'{kf_speed:.4f}',
                         f'{frs_vx:.4f}', f'{frs_vy:.4f}', f'{frs_speed:.4f}',
-                        f'{hx:.4f}', f'{hy:.4f}',
+                        f'{hx:.4f}', f'{hy:.4f}', key1,
                     ])
                     self.frame_rows += 1
 
@@ -381,11 +548,14 @@ HTML_PAGE = """<!DOCTYPE html>
   .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   h2 { margin-top: 0; font-size: 1.25rem; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  select { padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; background: white; }
   input[type=text] { flex: 1; min-width: 200px; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 1rem; }
   button { padding: 10px 18px; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; font-weight: 600; }
   .btn-start { background: #16a34a; color: #fff; }
   .btn-stop { background: #dc2626; color: #fff; }
   .btn-ren { background: #2563eb; color: #fff; padding: 6px 12px; font-size: 0.85rem; }
+  .btn-del { background: #b91c1c; color: #fff; padding: 6px 12px; font-size: 0.85rem; margin-left: 6px; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
   .rec { background: #fee2e2; color: #b91c1c; }
   .idle { background: #e5e7eb; color: #374151; }
@@ -407,9 +577,16 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
     <div style="margin-top:10px">
       <label style="cursor:pointer;font-size:0.95rem;color:#374151">
-        <input id="withBag" type="checkbox" checked>
-        同时录制原始 <code>ros2 bag</code>（深度 / 彩色图像 / 内参 / <code>/odometry_base</code> / TF，用于消融回放）
+        <input id="withBag" type="checkbox" checked onchange="updateProfileHint()">
+        同时录制 <code>ros2 bag</code>
       </label>
+      <select id="bagProfile" onchange="updateProfileHint()" aria-label="录包档位">
+        <option value="light" selected>轻量结果（在线默认）</option>
+        <option value="capture">原始传感器采集（含双目 IR）</option>
+        <option value="rgbd">RGB-D 回放（负载较高）</option>
+        <option value="full">完整诊断（负载最高）</option>
+      </select>
+      <p id="profileHint" style="font-size:0.9rem;color:#6b7280;margin-bottom:0"></p>
     </div>
     <p style="margin-top:12px">
       状态：<span id="statusBadge" class="badge idle">空闲</span>
@@ -433,13 +610,28 @@ HTML_PAGE = """<!DOCTYPE html>
       <thead><tr><th>实验目录</th><th>CSV 大小</th><th>原始 Bag</th><th>操作</th></tr></thead>
       <tbody id="expList"></tbody>
     </table>
+    <p id="listNotice" role="status" style="font-size:0.9rem;color:#6b7280"></p>
   </div>
 
 <script>
+const deletingFolders = new Set();
+function updateProfileHint() {
+  const enabled = document.getElementById('withBag').checked;
+  const select = document.getElementById('bagProfile');
+  select.disabled = !enabled;
+  const hints = {
+    capture: '用于仅启动相机时的离线采集：保存 RGB-D、左右 IR、IMU、CameraInfo 和静态 TF，并归档标定配置。选择此档不会自动停止现有算法。',
+    light: '保存位姿、检测框、FRS、TF 和诊断；可回放结果，不含 RGB-D 图像，不能重跑前端感知。',
+    rgbd: '保存原始 RGB-D、标定、位姿、语义及必要地图；支持重跑感知，录制开销仍然较高。',
+    full: '保存原来的全部话题，含原始图像和多路点云；用于短时完整诊断。'
+  };
+  document.getElementById('profileHint').textContent = enabled ? hints[select.value] : '仅保存 CSV 统计，不启动 rosbag 录制。';
+}
 async function startRec() {
   const name = document.getElementById('expName').value;
   const bag = document.getElementById('withBag').checked ? '1' : '0';
-  const r = await fetch('/api/start?name=' + encodeURIComponent(name) + '&bag=' + bag, {method: 'POST'});
+  const profile = document.getElementById('bagProfile').value;
+  const r = await fetch('/api/start?name=' + encodeURIComponent(name) + '&bag=' + bag + '&profile=' + encodeURIComponent(profile), {method: 'POST'});
   const j = await r.json();
   if (!j.ok) alert(j.error);
   refresh();
@@ -458,13 +650,40 @@ async function renameExp(oldName) {
   if (!j.ok) alert(j.error);
   refresh();
 }
+async function deleteExp(folder) {
+  if (deletingFolders.has(folder)) return;
+  if (!confirm(`确定永久删除实验“${folder}”？
+将删除该实验的 CSV、原始 rosbag 和相关记录，删除后无法恢复。`)) return;
+  deletingFolders.add(folder);
+  refresh();
+  const notice = document.getElementById('listNotice');
+  notice.textContent = '正在删除：' + folder;
+  try {
+    const r = await fetch('/api/delete', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({folder: folder, confirm: folder})
+    });
+    const j = await r.json();
+    notice.textContent = j.ok ? ('已删除：' + folder) : ('删除失败：' + j.error);
+  } catch (e) {
+    notice.textContent = '请求未完成，请刷新列表确认实验是否仍存在。';
+  } finally {
+    deletingFolders.delete(folder);
+    refresh();
+  }
+}
 async function refresh() {
   try {
     const r = await fetch('/api/status');
     const s = await r.json();
     const badge = document.getElementById('statusBadge');
     badge.className = 'badge ' + (s.recording ? 'rec' : 'idle');
-    badge.textContent = s.recording ? ('录制中 ' + s.elapsed_s + 's' + (s.record_bag ? ' (+Bag)' : '')) : '空闲';
+    badge.textContent = s.recording ? ('录制中 ' + s.elapsed_s + 's' + (s.record_bag ? (' / ' + s.record_profile_label) : ' / CSV')) : '空闲';
+    document.getElementById('withBag').disabled = s.recording;
+    document.getElementById('bagProfile').disabled = s.recording || !document.getElementById('withBag').checked;
+    document.getElementById('btnStart').disabled = s.recording;
+    document.getElementById('btnStop').disabled = !s.recording;
     document.getElementById('activeInfo').textContent = s.recording ? s.active_folder : '';
     document.getElementById('mRows').textContent = s.frame_rows;
     document.getElementById('mTracks').textContent = s.live.tracks;
@@ -476,12 +695,37 @@ async function refresh() {
     document.getElementById('mMem').textContent = s.live.mem_used_mb;
 
     const tb = document.getElementById('expList');
-    tb.innerHTML = s.experiments.map(e =>
-      `<tr><td>${e.folder}</td><td>${e.size_kb} KB</td><td>${e.bag_mb > 0 ? (e.bag_mb + ' MB') : '-'}</td><td><button class="btn-ren" onclick="renameExp('${e.folder}')">重命名</button></td></tr>`
-    ).join('');
+    tb.replaceChildren();
+    for (const e of s.experiments) {
+      const row = document.createElement('tr');
+      for (const text of [e.folder, e.size_kb + ' KB', e.bag_mb > 0 ? (e.bag_mb + ' MB') : '-']) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.appendChild(cell);
+      }
+      const actions = document.createElement('td');
+      actions.style.whiteSpace = 'nowrap';
+      const rename = document.createElement('button');
+      rename.className = 'btn-ren';
+      rename.textContent = '重命名';
+      rename.disabled = !!e.busy || deletingFolders.has(e.folder);
+      rename.addEventListener('click', () => renameExp(e.folder));
+      const del = document.createElement('button');
+      del.className = 'btn-del';
+      del.textContent = deletingFolders.has(e.folder) ? '删除中' : '删除';
+      del.disabled = e.deletable === false || deletingFolders.has(e.folder);
+      del.title = e.deletable === false ? '录制或收尾期间不能删除' : '永久删除此实验及原始 Bag';
+      del.addEventListener('click', () => deleteExp(e.folder));
+      actions.append(rename, del);
+      row.appendChild(actions);
+      tb.appendChild(row);
+    }
   } catch (e) {}
 }
-setInterval(refresh, 500);
+setInterval(refresh, 1000);
+const initialProfile = new URLSearchParams(window.location.search).get('profile');
+if (['light', 'rgbd', 'full', 'capture'].includes(initialProfile)) document.getElementById('bagProfile').value = initialProfile;
+updateProfileHint();
 refresh();
 </script>
 </body>
@@ -520,9 +764,33 @@ def make_handler(node: PerceptionEvalLogger):
             if parsed.path == '/api/start':
                 name = qs.get('name', ['exp'])[0]
                 bag = qs.get('bag', ['0'])[0] == '1'
-                self._send_json(node.start_recording(name, with_bag=bag))
+                profile = qs.get('profile', ['light'])[0]
+                self._send_json(node.start_recording(name, with_bag=bag, profile=profile))
             elif parsed.path == '/api/stop':
                 self._send_json(node.stop_recording())
+            elif parsed.path == '/api/delete':
+                # JSON + same-origin check prevents a cross-site HTML form from
+                # causing a destructive request to this LAN control console.
+                origin = self.headers.get('Origin')
+                if origin and urlparse(origin).netloc.lower() != self.headers.get('Host', '').lower():
+                    self._send_json({'ok': False, 'error': '拒绝跨站删除请求'}, code=403)
+                    return
+                if self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/json':
+                    self._send_json({'ok': False, 'error': '删除接口要求 JSON 请求'}, code=400)
+                    return
+                try:
+                    length = int(self.headers.get('Content-Length', '0'))
+                    if length <= 0 or length > 4096:
+                        raise ValueError('invalid request size')
+                    body = json.loads(self.rfile.read(length))
+                    folder = body.get('folder')
+                    if not isinstance(folder, str) or body.get('confirm') != folder:
+                        raise ValueError('missing exact confirmation')
+                except (ValueError, TypeError, AttributeError):
+                    self._send_json({'ok': False, 'error': '删除参数或确认内容无效'}, code=400)
+                    return
+                result = node.delete_experiment(folder)
+                self._send_json(result, code=200 if result['ok'] else 400)
             elif parsed.path == '/api/rename':
                 old = qs.get('old', [''])[0]
                 new = qs.get('new', [''])[0]
