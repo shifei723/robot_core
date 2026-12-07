@@ -329,6 +329,7 @@ void GridMap::rebuildInflationOffsets()
     }
 
   // Circular ceiling stencils stay world-aligned; yaw rotates cylinder centers only.
+  circular_stencils_.clear();
   md_.ceiling_offsets_.clear();
   for (int x = -inf_step_xy; x <= inf_step_xy; ++x)
     for (int y = -inf_step_xy; y <= inf_step_xy; ++y)
@@ -371,14 +372,19 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
 {
   bool verified = true;
   double lowest_unknown = std::numeric_limits<double>::infinity();
-  std::vector<Eigen::Vector2d> custom_offsets;
-  if (radius >= 0.0) {
-    const int cells=static_cast<int>(std::ceil(radius/mp_.resolution_));
-    for(int x=-cells;x<=cells;++x) for(int y=-cells;y<=cells;++y)
-      if (std::hypot(x*mp_.resolution_,y*mp_.resolution_)<=radius)
-        custom_offsets.emplace_back(x*mp_.resolution_,y*mp_.resolution_);
+  const std::vector<Eigen::Vector2d>* footprint=&md_.ceiling_offsets_;
+  if(radius>=0.) {
+    auto found=circular_stencils_.find(radius);
+    if(found==circular_stencils_.end()) {
+      std::vector<Eigen::Vector2d> points;
+      const int cells=int(std::ceil(radius/mp_.resolution_));
+      for(int x=-cells;x<=cells;++x)for(int y=-cells;y<=cells;++y)
+        if(std::hypot(x*mp_.resolution_,y*mp_.resolution_)<=radius)
+          points.emplace_back(x*mp_.resolution_,y*mp_.resolution_);
+      found=circular_stencils_.emplace(radius,std::move(points)).first;
+    }
+    footprint=&found->second;
   }
-  const auto &footprint = radius >= 0.0 ? custom_offsets : md_.ceiling_offsets_;
   if (offset < 0.0) offset=mp_.double_cylinder_offset_;
   const double z_limit = mp_.height_max_ + mp_.body_top_offset_ + mp_.ceiling_margin_;
   const double z_start = mp_.ground_height_ + mp_.resolution_;
@@ -406,7 +412,7 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
     const double cx = pos(0) + side * offset * cos_yaw;
     const double cy = pos(1) + side * offset * sin_yaw;
 
-    for (const auto& off : footprint)
+    for (const auto& off : *footprint)
     {
       // A circle is yaw invariant. Rotating its discrete sampling lattice
       // changes which map columns are visited and creates spurious changes
@@ -423,31 +429,32 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
         continue;
       }
 
-      const auto prior=prior_columns_.find(id_xy.head<2>());
-      if(prior!=prior_columns_.end()) z_ceil=std::min(z_ceil,prior->second);
-      const int iz_begin = std::max(id_start(2), mp_.map_bound_min_idx_(2));
-      int iz_end = std::min(id_limit(2), mp_.map_bound_max_idx_(2));
-      // A known prior ceiling ends this column: space above it is irrelevant to passage below it.
-      if (prior!=prior_columns_.end())
-        iz_end=std::min(iz_end,static_cast<int>(std::llround(prior->second*mp_.resolution_inv_))-1);
-      for (int iz = iz_begin; iz <= iz_end; ++iz)
-      {
-        const double log_odds = md_.occupancy_buffer_[toAddress(id_xy(0), id_xy(1), iz)];
-
-        if (log_odds > mp_.min_occupancy_log_)
-        {
-          const double bottom_z = iz * mp_.resolution_;
-          if (bottom_z < z_ceil)
-            z_ceil = bottom_z;
-          break;
+      const int column_key=(free_ready ? mp_.map_voxel_num_.x()*mp_.map_voxel_num_.y() : 0)+
+          getLocalIndex(id_xy.x(),0)*mp_.map_voxel_num_.y()+getLocalIndex(id_xy.y(),1);
+      auto cached=clearance_columns_.find(column_key);
+      double column_ceiling=std::numeric_limits<double>::infinity();
+      double column_unknown=std::numeric_limits<double>::infinity();
+      if(clearance_batch_ && cached!=clearance_columns_.end()) {
+        column_ceiling=cached->second.first;column_unknown=cached->second.second;
+      } else {
+        const auto prior=prior_columns_.find(id_xy.head<2>());
+        if(prior!=prior_columns_.end())column_ceiling=prior->second;
+        const int iz_begin=std::max(id_start(2),mp_.map_bound_min_idx_(2));
+        int iz_end=std::min(id_limit(2),mp_.map_bound_max_idx_(2));
+        if(prior!=prior_columns_.end())
+          iz_end=std::min(iz_end,static_cast<int>(std::llround(prior->second*mp_.resolution_inv_))-1);
+        for(int iz=iz_begin;iz<=iz_end;++iz) {
+          const double log_odds=md_.occupancy_buffer_[toAddress(id_xy(0),id_xy(1),iz)];
+          if(log_odds>mp_.min_occupancy_log_) {
+            column_ceiling=std::min(column_ceiling,iz*mp_.resolution_);break;
+          }
+          if(log_odds<unknown_thresh && !(free_ready && observed_free_voxels_.count(Eigen::Vector3i(id_xy.x(),id_xy.y(),iz))))
+            column_unknown=std::min(column_unknown,iz*mp_.resolution_);
         }
-
-        // 未观测: 默认不能确认下方为空；但仍继续扫描，以便静态仿真
-        // 能识别更高处已观测到的横梁净空。真实模式仍会因 verified=false
-        // 回退到保守膨胀查询。
-        if (log_odds < unknown_thresh && !(free_ready && observed_free_voxels_.count(Eigen::Vector3i(id_xy.x(),id_xy.y(),iz))))
-          lowest_unknown = std::min(lowest_unknown,iz*mp_.resolution_);
+        if(clearance_batch_)clearance_columns_.emplace(column_key,std::make_pair(column_ceiling,column_unknown));
       }
+      z_ceil=std::min(z_ceil,column_ceiling);
+      lowest_unknown=std::min(lowest_unknown,column_unknown);
     }
   }
 

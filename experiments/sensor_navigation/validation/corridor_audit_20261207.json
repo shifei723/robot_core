@@ -1,0 +1,367 @@
+{
+  "before": [
+    {
+      "run": "output/navigation_smoothness_20261207_192000/footprint_1",
+      "completed": true,
+      "goal_to_arrival_s": 19.743999999000003,
+      "maximum_actual_forward_speed_mps": 0.37538353617776477,
+      "actual_yaw_range_deg": [
+        -9.731154512932441,
+        6.8629099279506045
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.0027136278152465887,
+      "minimum_actual_leg_height_m": 0.15286464476783512,
+      "final_actual_leg_height_m": 0.31709454168666773,
+      "final_actual_speed_mps": -0.01091220322148197,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.07989567343722738,
+      "planning_ms": {
+        "count": 9,
+        "mean": 549.1298888888889,
+        "median": 181.257,
+        "p95": 1259.385,
+        "maximum": 1301.105
+      },
+      "planning_samples_ms": [
+        1301.105,
+        1196.805,
+        992.1,
+        930.427,
+        181.257,
+        125.239,
+        133.928,
+        43.301,
+        38.007
+      ],
+      "stages_ms": [],
+      "rejections": [],
+      "map_digest": "3a8656275434ef2a89cdbe6f207c0b3a3123ab3583298b2a51490e83a7638e1d",
+      "maximum_planned_lateral_deviation_m": 0.20868172503174223
+    },
+    {
+      "run": "output/navigation_smoothness_20261207_192000/footprint_2",
+      "completed": true,
+      "goal_to_arrival_s": 19.531999999,
+      "maximum_actual_forward_speed_mps": 0.3603655996803615,
+      "actual_yaw_range_deg": [
+        -2.10569083835817,
+        6.862909975886594
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.003071613311767585,
+      "minimum_actual_leg_height_m": 0.17126696098165575,
+      "final_actual_leg_height_m": 0.317338027110136,
+      "final_actual_speed_mps": -0.001763247612095138,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.10104469418685834,
+      "planning_ms": {
+        "count": 12,
+        "mean": 299.3575,
+        "median": 103.0925,
+        "p95": 1122.8477999999998,
+        "maximum": 1326.647
+      },
+      "planning_samples_ms": [
+        956.103,
+        1326.647,
+        644.081,
+        131.356,
+        163.152,
+        153.326,
+        74.829,
+        64.947,
+        21.2,
+        26.425,
+        18.003,
+        12.221
+      ],
+      "stages_ms": [],
+      "rejections": [],
+      "map_digest": "3a8656275434ef2a89cdbe6f207c0b3a3123ab3583298b2a51490e83a7638e1d",
+      "maximum_planned_lateral_deviation_m": 0.10865484436532509
+    }
+  ],
+  "after": [
+    {
+      "run": "output/chord_audit_20261207/verified_1",
+      "completed": true,
+      "goal_to_arrival_s": 17.055999999,
+      "maximum_actual_forward_speed_mps": 0.3368095991499898,
+      "actual_yaw_range_deg": [
+        -0.0461475480100768,
+        6.862909849468979
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.002545572519302375,
+      "minimum_actual_leg_height_m": 0.19094710350566135,
+      "final_actual_leg_height_m": 0.3194533953494172,
+      "final_actual_speed_mps": -0.0028418344781667446,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.11287672184303861,
+      "planning_ms": {
+        "count": 11,
+        "mean": 49.01990909090909,
+        "median": 36.873,
+        "p95": 116.3665,
+        "maximum": 121.28
+      },
+      "planning_samples_ms": [
+        121.28,
+        89.125,
+        111.453,
+        49.364,
+        41.287,
+        36.873,
+        24.555,
+        18.168,
+        27.87,
+        11.177,
+        8.067
+      ],
+      "stages_ms": [
+        {
+          "search": 16.653119,
+          "height_chord": 43.815425,
+          "projection": 14.187261,
+          "shortcut": 34.360608,
+          "timing": 0.076485,
+          "finish": 12.173144
+        },
+        {
+          "search": 13.179732,
+          "height_chord": 29.822577,
+          "projection": 10.238664,
+          "shortcut": 26.850647,
+          "timing": 0.084813,
+          "finish": 8.920707
+        },
+        {
+          "search": 18.889782,
+          "height_chord": 48.428003,
+          "projection": 14.715144,
+          "shortcut": 21.543437,
+          "timing": 0.07027,
+          "finish": 7.798074
+        },
+        {
+          "search": 7.817087,
+          "height_chord": 16.072656,
+          "projection": 6.316613,
+          "shortcut": 13.410004,
+          "timing": 0.046587,
+          "finish": 5.685546
+        },
+        {
+          "search": 6.498027,
+          "height_chord": 14.383431,
+          "projection": 5.568558,
+          "shortcut": 9.258582,
+          "timing": 0.053922,
+          "finish": 5.514515
+        },
+        {
+          "search": 4.955092,
+          "height_chord": 11.344806,
+          "projection": 7.639074,
+          "shortcut": 8.092783,
+          "timing": 0.048385,
+          "finish": 4.777473
+        },
+        {
+          "search": 3.727184,
+          "height_chord": 8.093036,
+          "projection": 3.012308,
+          "shortcut": 5.932765,
+          "timing": 0.035545,
+          "finish": 3.726386
+        },
+        {
+          "search": 2.835726,
+          "height_chord": 5.144179,
+          "projection": 2.779417,
+          "shortcut": 4.229534,
+          "timing": 0.042527,
+          "finish": 3.12204
+        },
+        {
+          "search": 4.528286,
+          "height_chord": 8.751655,
+          "projection": 4.339306,
+          "shortcut": 5.915454,
+          "timing": 0.072742,
+          "finish": 4.235947
+        },
+        {
+          "search": 1.514638,
+          "height_chord": 3.644201,
+          "projection": 2.528174,
+          "shortcut": 0.855877,
+          "timing": 0.061834,
+          "finish": 2.552238
+        },
+        {
+          "search": 1.743123,
+          "height_chord": 2.459286,
+          "projection": 1.050656,
+          "shortcut": 0.50418,
+          "timing": 0.03754,
+          "finish": 2.255957
+        }
+      ],
+      "rejections": [],
+      "map_digest": "3a8656275434ef2a89cdbe6f207c0b3a3123ab3583298b2a51490e83a7638e1d",
+      "maximum_planned_lateral_deviation_m": 2.546452089989548e-16
+    },
+    {
+      "run": "output/chord_audit_20261207/verified_2",
+      "completed": true,
+      "goal_to_arrival_s": 15.209999999000003,
+      "maximum_actual_forward_speed_mps": 0.33627520986372184,
+      "actual_yaw_range_deg": [
+        -3.9015994209500757,
+        9.841810165502213
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.0027718615531921453,
+      "minimum_actual_leg_height_m": 0.175747473163828,
+      "final_actual_leg_height_m": 0.31702993136060426,
+      "final_actual_speed_mps": -0.0007366065148905269,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.13060858176315407,
+      "planning_ms": {
+        "count": 10,
+        "mean": 49.27720000000001,
+        "median": 48.518,
+        "p95": 99.23319999999997,
+        "maximum": 112.159
+      },
+      "planning_samples_ms": [
+        81.782,
+        112.159,
+        83.435,
+        51.185,
+        47.459,
+        49.577,
+        28.152,
+        20.288,
+        12.821,
+        5.914
+      ],
+      "stages_ms": [
+        {
+          "search": 19.351355,
+          "height_chord": 21.029526,
+          "projection": 6.16241,
+          "shortcut": 24.336688,
+          "timing": 0.096969,
+          "finish": 10.800112
+        },
+        {
+          "search": 16.332657,
+          "height_chord": 15.560854,
+          "projection": 5.618433,
+          "shortcut": 33.93199,
+          "timing": 0.065616,
+          "finish": 40.643097
+        },
+        {
+          "search": 12.020349,
+          "height_chord": 29.583253,
+          "projection": 11.343536,
+          "shortcut": 16.823678,
+          "timing": 0.062028,
+          "finish": 13.568911
+        },
+        {
+          "search": 7.738513,
+          "height_chord": 18.612727,
+          "projection": 6.305504,
+          "shortcut": 12.366857,
+          "timing": 0.04822,
+          "finish": 6.105745
+        },
+        {
+          "search": 7.421534,
+          "height_chord": 14.507459,
+          "projection": 5.794888,
+          "shortcut": 13.174724,
+          "timing": 0.053531,
+          "finish": 6.493753
+        },
+        {
+          "search": 11.2827,
+          "height_chord": 19.873932,
+          "projection": 5.636031,
+          "shortcut": 7.578262,
+          "timing": 0.059599,
+          "finish": 5.129159
+        },
+        {
+          "search": 4.207797,
+          "height_chord": 9.140163,
+          "projection": 3.596822,
+          "shortcut": 7.240319,
+          "timing": 0.031685,
+          "finish": 3.92693
+        },
+        {
+          "search": 4.599995,
+          "height_chord": 7.955334,
+          "projection": 2.465129,
+          "shortcut": 2.889679,
+          "timing": 0.039825,
+          "finish": 2.330096
+        },
+        {
+          "search": 2.856288,
+          "height_chord": 4.910855,
+          "projection": 1.695111,
+          "shortcut": 1.217329,
+          "timing": 0.029039,
+          "finish": 2.094537
+        },
+        {
+          "search": 0.996868,
+          "height_chord": 1.913402,
+          "projection": 1.06184,
+          "shortcut": 0.328814,
+          "timing": 0.029634,
+          "finish": 1.571428
+        }
+      ],
+      "rejections": [
+        "WHEEL_REJECT stage=height_chord xyz=2.254029 -0.231065 0.183846 yaw=-0.070910 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.001646 grid_ground=0.001646",
+        "WHEEL_REJECT stage=final_spline xyz=2.351027 -0.486542 0.183846 yaw=-0.785398 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.001646 grid_ground=0.001646",
+        "WHEEL_REJECT stage=height_chord xyz=2.253776 -0.232102 0.182824 yaw=-0.070224 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.000624 grid_ground=0.000624",
+        "WHEEL_REJECT stage=shortcut_spline xyz=3.140116 -0.647565 0.182824 yaw=0.744326 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.000624 grid_ground=0.000624",
+        "WHEEL_REJECT stage=shortcut_corners xyz=3.138194 -0.649821 0.182824 yaw=0.785398 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.000624 grid_ground=0.000624",
+        "WHEEL_REJECT stage=final_spline xyz=2.351462 -0.488503 0.182824 yaw=-0.785398 verified=0 ceiling=0.600000 inflated=1 search=1 prior=0.550000 ground=0.000624 grid_ground=0.000624"
+      ],
+      "map_digest": "3a8656275434ef2a89cdbe6f207c0b3a3123ab3583298b2a51490e83a7638e1d",
+      "maximum_planned_lateral_deviation_m": 0.49251140011952455
+    }
+  ],
+  "scope": "Independent sensor-driven dynamics runs on the same saved map and goal. All recorded planning calls included; desktop wall-clock costs, not ARM timings. No trajectory smoothing or true-state feedback.",
+  "same_map": true,
+  "baseline_commit": "2499b78",
+  "query_count_regression": {
+    "before": 38916,
+    "after": 2420,
+    "bound": 10000,
+    "old_header_failed": true
+  },
+  "scope_note": "Final runs are verified_1/2. diagnostic is intentionally truncated. optimized_1/2 used a partially rebuilt dependency chain and are not valid release evidence."
+}

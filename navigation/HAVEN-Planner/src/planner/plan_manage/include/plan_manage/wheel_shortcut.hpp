@@ -3,6 +3,7 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <limits>
 namespace haven_planner {
 // A wheel corridor has two independent freedoms: horizontal progress and body
 // height. Projecting lattice vertices alone preserves a height schedule that may
@@ -13,7 +14,10 @@ namespace haven_planner {
 template<class CollisionFree>
 std::vector<Eigen::Vector3d> heightAwareWheelChord(const Eigen::Vector3d& start,
     const Eigen::Vector3d& goal,double minimum_height,double spacing,
-    double height_step,double height_slope,CollisionFree free) {
+    double height_step,double height_slope,CollisionFree free,
+    Eigen::Vector3d* rejected=nullptr,int* rejection_reason=nullptr) {
+  if(rejected)rejected->setConstant(std::numeric_limits<double>::quiet_NaN());
+  if(rejection_reason)*rejection_reason=0;
   const Eigen::Vector2d delta=goal.head<2>()-start.head<2>();
   const double length=delta.norm();
   if(length<spacing || spacing<=0. || height_step<=0. || height_slope<=0. ||
@@ -40,7 +44,7 @@ std::vector<Eigen::Vector3d> heightAwareWheelChord(const Eigen::Vector3d& start,
       }
       if(clear) {found=true;break;}
     }
-    if(!found)return {};
+    if(!found) {if(rejected)*rejected=p;if(rejection_reason)*rejection_reason=3;return {};}
     points.push_back(p);
   }
   // Lower in advance and restore progressively. Vertical endpoint segments are
@@ -52,7 +56,11 @@ std::vector<Eigen::Vector3d> heightAwareWheelChord(const Eigen::Vector3d& start,
     const Eigen::Vector3d d=points[i]-points[i-1];
     const int count=std::max(1,int(std::ceil(d.norm()/spacing)));
     for(int j=0;j<=count;++j)
-      if(!free(points[i-1]+d*(double(j)/count),yaw))return {};
+      if(!free(points[i-1]+d*(double(j)/count),yaw)) {
+        if(rejected)*rejected=points[i-1]+d*(double(j)/count);
+        if(rejection_reason)*rejection_reason=4;
+        return {};
+      }
   }
   return points;
 }
@@ -87,14 +95,26 @@ std::vector<Eigen::Vector3d> shortcutWheelPath(const std::vector<Eigen::Vector3d
   std::vector<Eigen::Vector3d> result{path.front()};
   size_t current=0;
   while(current+1<path.size()) {
-    size_t next=current+1;
-    for(size_t candidate=path.size()-1;candidate>current+1;--candidate) {
+    auto clear_segment=[&](size_t candidate) {
       const Eigen::Vector3d delta=path[candidate]-path[current];
       const double yaw=std::atan2(delta.y(),delta.x());
       const int n=std::max(1,static_cast<int>(std::ceil(delta.norm()/spacing)));
-      bool clear=true;
-      for(int k=0;k<=n;++k) if(!free(path[current]+delta*(double(k)/n),yaw)) {clear=false;break;}
-      if(clear) {next=candidate;break;}
+      for(int k=0;k<=n;++k)
+        if(!free(path[current]+delta*(double(k)/n),yaw))return false;
+      return true;
+    };
+    size_t next=path.size()-1;
+    if(!clear_segment(next)) {
+      // Bound the number of failed long visibility tests. Visibility need not
+      // be monotone: bisection may retain more vertices, but every accepted
+      // segment is explicitly checked. Safety never relies on monotonicity.
+      size_t low=current+1,high=path.size()-2;
+      if(!clear_segment(low))return path; // preserve seed for final rejection
+      while(low<high) {
+        const size_t mid=low+(high-low+1)/2;
+        if(clear_segment(mid))low=mid;else high=mid-1;
+      }
+      next=low;
     }
     result.push_back(path[next]);current=next;
   }

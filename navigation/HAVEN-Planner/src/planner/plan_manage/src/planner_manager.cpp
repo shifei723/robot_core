@@ -448,9 +448,31 @@ namespace haven_planner
     struct Profile {
       rclcpp::Logger logger;
       std::chrono::steady_clock::time_point begin=std::chrono::steady_clock::now();
-      ~Profile(){RCLCPP_INFO(logger,"WHEEL_PLAN_MS %.3f",
+      std::chrono::steady_clock::time_point last=begin;
+      std::string stages;
+      void mark(const char* stage) {
+        const auto now=std::chrono::steady_clock::now();
+        stages+=std::string(stage)+"="+std::to_string(std::chrono::duration<double,std::milli>(now-last).count())+" ";
+        last=now;
+      }
+      ~Profile(){mark("finish");RCLCPP_INFO(logger,"WHEEL_PROFILE %s",stages.c_str());RCLCPP_INFO(logger,"WHEEL_PLAN_MS %.3f",
         std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());}
     } profile{node_->get_logger()};
+    // This node uses SingleThreadedExecutor; no map callback can mutate the
+    // grid inside this scope. Expired free evidence has its own cache key.
+    grid_map_->beginClearanceBatch();
+    struct BatchEnd { GridMap* map;~BatchEnd(){map->endClearanceBatch();} } batch_end{grid_map_.get()};
+    const auto audit_reject=[this](const char* stage,const Eigen::Vector3d& p,double yaw) {
+      bool verified=false;
+      const double ceiling=grid_map_->queryCeilingHeight(p,yaw,&verified,
+        node_->get_parameter("manager.execution_radius").as_double(),
+        node_->get_parameter("manager.execution_offset").as_double());
+      RCLCPP_INFO(node_->get_logger(),
+        "WHEEL_REJECT stage=%s xyz=%.6f %.6f %.6f yaw=%.6f verified=%d ceiling=%.6f inflated=%d search=%d prior=%.6f ground=%.6f grid_ground=%.6f",
+        stage,p.x(),p.y(),p.z(),yaw,verified,ceiling,grid_map_->getInflateOccupancy(p,yaw),
+        grid_map_->getInflateOccupancyAdaptive(p,yaw),grid_map_->queryInflatedPriorCeiling(p,yaw),
+        dynamic_ground_offset_,grid_map_->getGroundZ());
+    };
     auto search = bspline_optimizer_rebound_->a_star_;
     const double height_anchor=node_->get_parameter("manager.height_lattice_anchor").as_double();
     search->height_lattice_anchor=height_anchor>=0. ? height_anchor+dynamic_ground_offset_ : std::numeric_limits<double>::quiet_NaN();
@@ -485,6 +507,7 @@ namespace haven_planner
         path=search->getPath();
       else RCLCPP_INFO(node_->get_logger(),"WHEEL_RISK_BUDGET: retain hard-safe geometry seed");
     }
+    profile.mark("search");
     if (path.empty()) return false;
     if ((path.front() - start).norm() > (path.back() - start).norm())
       std::reverse(path.begin(), path.end());
@@ -500,22 +523,37 @@ namespace haven_planner
       // changes introduces artificial differential-drive heading demands.
       // Preserve both search inflation and the physical execution envelope;
       // the resulting spline is still certified below with raw-path fallback.
-      const auto free=[this](const Eigen::Vector3d &p,double yaw){
+      const auto exact_free=[this](const Eigen::Vector3d &p,double yaw){
         return grid_map_->getInflateOccupancyAdaptive(p,yaw)==0 &&
                !trajectoryCollision(p,yaw);
       };
+      const double height_guard=.1*grid_map_->getResolution();
+      const auto free=[&](const Eigen::Vector3d& p,double yaw) {
+        // Keep the original checks and reserve a sub-voxel height guard, as
+        // the controller does. Otherwise interpolation can exceed a binding
+        // ceiling by fractions of a millimeter at a column boundary.
+        return exact_free(p,yaw) && exact_free(p+Eigen::Vector3d(0.,0.,height_guard),yaw);
+      };
+      Eigen::Vector3d rejected;int rejection_reason=0;
       const auto chord=heightAwareWheelChord(start,goal,
         node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_,
         grid_map_->getResolution()*.4,grid_map_->getResolution()*.2,
-        .06/std::max(.01,pp_.max_vel_),free);
+        .06/std::max(.01,pp_.max_vel_),free,&rejected,&rejection_reason);
+      profile.mark("height_chord");
+      if(chord.empty() && rejected.allFinite()) {
+        RCLCPP_INFO(node_->get_logger(),"WHEEL_CHORD_REJECT reason=%d",rejection_reason);
+        audit_reject("height_chord",rejected,std::atan2(goal.y()-start.y(),goal.x()-start.x()));
+      }
       if(!chord.empty()) {
         path=chord;
         RCLCPP_INFO(node_->get_logger(),"WHEEL_HEIGHT_CHORD samples=%zu",path.size());
       }
       const auto projected=projectWheelPathToChord(path,grid_map_->getResolution()*.4,free);
+      profile.mark("projection");
       double transverse_change=0.;
       for(size_t i=0;i<path.size();++i)transverse_change=std::max(transverse_change,(path[i]-projected[i]).head<2>().norm());
       path=shortcutWheelPath(projected,grid_map_->getResolution()*.4,free);
+      profile.mark("shortcut");
       RCLCPP_INFO(node_->get_logger(),"WHEEL_GEOMETRY raw=%zu simplified=%zu projection_change=%.4f start_search_free=%d start_execution_free=%d",
         raw_path.size(),path.size(),transverse_change,
         grid_map_->getInflateOccupancyAdaptive(start,execution_yaw_)==0,!trajectoryCollision(start,execution_yaw_));
@@ -577,12 +615,13 @@ namespace haven_planner
     if (!spline.checkFeasibility(ratio, false)) spline.lengthenTime(ratio * 1.05);
     }
     }
+    profile.mark("timing");
     if(!dynamic_selected && path.size()<raw_path.size() && node_->get_parameter("manager.local_wheel_timing").as_bool()) {
       bool safe=true;
       for(double t=0;t<=spline.getTimeSum();t+=.02) {
         const Eigen::Vector3d p=spline.evaluateDeBoorT(t);
         const Eigen::Vector3d v=spline.getDerivative().evaluateDeBoorT(t);
-        if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {safe=false;break;}
+        if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {audit_reject("shortcut_spline",p,std::atan2(v.y(),v.x()));safe=false;break;}
       }
       if(!safe) {
         // A valid height-aware chord can become invalid when a cubic rounds
@@ -592,7 +631,7 @@ namespace haven_planner
         if(corners_safe) for(double t=0;t<=spline.getTimeSum();t+=.02) {
           const Eigen::Vector3d p=spline.evaluateDeBoorT(t);
           const Eigen::Vector3d v=spline.getDerivative().evaluateDeBoorT(t);
-          if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {corners_safe=false;break;}
+          if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {audit_reject("shortcut_corners",p,std::atan2(v.y(),v.x()));corners_safe=false;break;}
         }
         if(corners_safe)RCLCPP_INFO(node_->get_logger(),"WHEEL_SHORTCUT_CORNERS: retained certified height geometry");
         else {
@@ -608,6 +647,7 @@ namespace haven_planner
         const Eigen::Vector3d d=curve.evaluateDeBoorT(std::min(duration,t+.05))-p;
         const double yaw=d.head<2>().norm()>1e-6 ? std::atan2(d.y(),d.x()) : 0.;
         if(trajectoryCollision(p,yaw)) {
+          audit_reject("final_spline",p,yaw);
           RCLCPP_WARN_THROTTLE(node_->get_logger(),*node_->get_clock(),2000,
             "WHEEL_CURVE_REJECT xyz=%.4f %.4f %.4f ceiling=%.4f",p.x(),p.y(),p.z(),
             grid_map_->queryCeilingHeight(p,yaw,nullptr,node_->get_parameter("manager.execution_radius").as_double(),node_->get_parameter("manager.execution_offset").as_double()));

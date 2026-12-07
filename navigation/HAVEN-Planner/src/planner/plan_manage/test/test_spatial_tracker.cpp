@@ -26,6 +26,19 @@ int main(){
    };
    assert(heightAwareWheelChord(a,b,.15,.01,.01,.2,wall).empty());
  }
+ // Dense height paths must not trigger a quadratic sweep of long rejected
+ // shortcuts. This bound counts real collision predicate evaluations.
+ {
+   std::vector<Eigen::Vector3d> dense;
+   for(int i=0;i<=400;++i){double x=i*.005;dense.emplace_back(x,0,std::min(.32,.2+.6*std::max({0.,1.-x,x-1.5})));}
+   int evaluations=0;
+   auto cap=[&](const Eigen::Vector3d& p,double){++evaluations;return p.x()<1. || p.x()>1.5 || p.z()<=.21+1e-9;};
+   auto shortened=shortcutWheelPath(dense,.005,cap);
+   std::cout<<"Dense shortcut collision queries="<<evaluations<<"\n";
+   assert(evaluations<10000);
+   for(size_t i=1;i<shortened.size();++i)for(int k=0;k<=100;++k)
+     assert(cap(shortened[i-1]+(shortened[i]-shortened[i-1])*(k/100.),0.));
+ }
  auto far=[](const Eigen::Vector3d&p,double){return p.x()<1.;};
  auto near=[](const Eigen::Vector3d&p,double){return p.x()<.1;};
  assert(brakingMotionFree(Eigen::Vector3d::Zero(),0.,.5,0.,.5,0.,.5,far));

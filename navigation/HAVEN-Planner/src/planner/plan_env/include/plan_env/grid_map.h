@@ -216,6 +216,17 @@ public:
   double queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
                             bool* clearance_verified = nullptr,
                             double radius = -1.0, double offset = -1.0);
+  // Only within one non-reentrant callback of the single-threaded planner.
+  // Map data are immutable during this scope; no cache survives a planning call.
+  void beginClearanceBatch() { clearance_columns_.clear();clearance_batch_=true; }
+  void endClearanceBatch() { clearance_batch_=false;clearance_columns_.clear(); }
+  // Diagnostic of the exact static-prior branch used by inflated fallback.
+  double queryInflatedPriorCeiling(const Eigen::Vector3d& pos,double yaw) {
+    const Eigen::Vector3d d(mp_.double_cylinder_offset_*std::cos(yaw),
+                            mp_.double_cylinder_offset_*std::sin(yaw),0.);
+    return std::min(priorCeiling(pos+d,mp_.double_cylinder_radius_),
+                    priorCeiling(pos-d,mp_.double_cylinder_radius_));
+  }
   void setGroundZ(double z_ground);
   double getGroundZ() const { return mp_.ground_height_; }
 
@@ -248,6 +259,9 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
+  bool clearance_batch_{false};
+  std::unordered_map<int,std::pair<double,double>> clearance_columns_;
+  std::map<double,std::vector<Eigen::Vector2d>> circular_stencils_;
   double height_reference_tolerance_{.003};
   bool observed_free_enabled_{false};
   double observed_free_stamp_{-1.}, observed_free_timeout_{.8};

@@ -19,6 +19,25 @@ TEST(ObservedFree, BoundedObservedColumnNeverClearsHitsOrUnseenNeighbour) {
   sensor_msgs::PointCloud2Iterator<float> x(m,"x"),y(m,"y"),z(m,"z");for(auto& q:p){*x=q.x();*y=q.y();*z=q.z();++x;++y;++z;}return m;
  };
  spin(20);prior->publish(cloud({{.013,.013,.56}}));spin(8);
+ // Exact batch reuse must match uncached scans for occupied, unknown and
+ // observed-free columns; Z, yaw, radius and two-cylinder offsets vary.
+ auto compare_batch=[&]() {
+   std::vector<std::tuple<Eigen::Vector3d,double,double,double,double,bool>> cases;
+   for(double x:{.013,.083,.233})for(double z:{.18,.28})
+     for(double yaw:{0.,.7})for(double radius:{.0,.08,.13})for(double offset:{0.,.05}) {
+       Eigen::Vector3d q(x,.013,z);bool verified=false;
+       double value=map.queryCeilingHeight(q,yaw,&verified,radius,offset);
+       cases.emplace_back(q,yaw,radius,offset,value,verified);
+     }
+   map.beginClearanceBatch();
+   for(const auto& c:cases) {
+     bool verified=false;
+     EXPECT_EQ(map.queryCeilingHeight(std::get<0>(c),std::get<1>(c),&verified,std::get<2>(c),std::get<3>(c)),std::get<4>(c));
+     EXPECT_EQ(verified,std::get<5>(c));
+   }
+   map.endClearanceBatch();
+ };
+ compare_batch();
  // The single-cylinder footprint must have identical clearance at every yaw.
  // Asymmetric prior data and sub-voxel query positions expose rotating-stencil
  // aliasing; unknown-space certification must also remain yaw invariant.
@@ -40,6 +59,7 @@ TEST(ObservedFree, BoundedObservedColumnNeverClearsHitsOrUnseenNeighbour) {
  pub->publish(cloud(p));spin(8);
  EXPECT_NEAR(map.queryCeilingHeight({.013,.013,.28},0,&verified,.08,0.),.55,1e-8);
  EXPECT_TRUE(verified)<<"unknown volume above the global lowest ceiling is irrelevant";
+ compare_batch();
  EXPECT_NEAR(map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.),.55,1e-8);EXPECT_TRUE(verified);
  EXPECT_FALSE(map.isUnknown(Eigen::Vector3d(.013,.013,.225)));
  EXPECT_EQ(map.getOccupancy(Eigen::Vector3d(.013,.013,.56)),1)<<"prior hit dominates free evidence";
@@ -50,7 +70,8 @@ TEST(ObservedFree, BoundedObservedColumnNeverClearsHitsOrUnseenNeighbour) {
  map.setOccupancy(Eigen::Vector3d(.013,.013,.225),0);
  pub->publish(cloud({},"wrong_frame"));spin(5);
  map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_TRUE(verified);
- spin(60);map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_FALSE(verified)<<"expired coordinate evidence must stop authorizing clearance";
+ map.beginClearanceBatch();map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_TRUE(verified);
+ spin(60);map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_FALSE(verified)<<"expired coordinate evidence must stop authorizing clearance";map.endClearanceBatch();
  pub->publish(cloud(p));spin(5);pub->publish(cloud({}));spin(5);
  map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_FALSE(verified);
  EXPECT_EQ(map.getOccupancy(Eigen::Vector3d(.013,.013,.56)),1);
