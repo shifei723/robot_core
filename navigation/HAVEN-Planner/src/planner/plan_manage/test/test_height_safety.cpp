@@ -130,3 +130,18 @@ TEST(TerminalStop, AccumulatedSmallReferenceCorrectionsCanReleaseIncompleteBraki
  haven_planner::TerminalStop odom;odom.step(1.,.05,.1,0.);
  odom.correctReference(.4,0.);EXPECT_TRUE(odom.step(2.,.4,0.,0.).braking);
 }
+
+TEST(TerminalStop, PositionGoalSetCapturesOnlyWhenStoppingEnvelopeFits) {
+ haven_planner::TerminalStop slow;
+ EXPECT_TRUE(slow.step(1.,.14,.02,.3).braking);
+ // Real angular feedback prevents completion during residual rotation.
+ EXPECT_FALSE(slow.step(2.,.14,.01,.3).reached);
+ EXPECT_FALSE(slow.step(3.,.14,.01,.01).reached);
+ EXPECT_TRUE(slow.step(3.51,.14,.01,.01).reached);
+ haven_planner::TerminalStop fast;
+ EXPECT_FALSE(fast.step(1.,.14,.3,0.).braking);
+ haven_planner::TerminalStop outside;
+ EXPECT_FALSE(outside.step(1.,.181,0.,0.).braking);
+ haven_planner::TerminalStop reverse;
+ EXPECT_FALSE(reverse.step(1.,.14,-.3,0.).braking);
+}

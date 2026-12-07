@@ -71,12 +71,17 @@ class SpatialTracker {
     if(std::abs(error)>1.05)aligning=true;
     if(std::abs(error)<.45)aligning=false;
     if(aligning)desired=0.;
-    if(goal_distance<finish && remaining<finish+.1) desired=0.;
+    const bool position_captured=goal_distance<finish && remaining<finish+.1;
+    if(position_captured) {desired=0.;aligning=false;}
     dt=std::clamp(dt,0.,.05);
     v+=std::clamp(desired-v,-acceleration*dt,acceleration*dt);
     const double steering_error=std::abs(error)<heading_deadband?0.:error;
-    const double pursuit=2*std::max(v,.12)*std::sin(steering_error)/std::max(target.norm(),.10);
-    const double raw_w=std::clamp(std::abs(error)>1.?1.5*error:pursuit,-max_w,max_w);
+    // Pure pursuit is a curvature command: angular speed must vanish with
+    // translation. In-place alignment is a separate, hysteretic maneuver.
+    // A position-only endpoint never requests a final heading rotation.
+    const double pursuit=2*v*std::sin(steering_error)/std::max(target.norm(),.10);
+    const double raw_w=position_captured?0.:
+        std::clamp(aligning?1.5*error:pursuit,-max_w,max_w);
     const double desired_w=w+(raw_w-w)*(yaw_response_time>0?dt/(yaw_response_time+dt):1.);
     w+=std::clamp(desired_w-w,-yaw_acceleration*dt,yaw_acceleration*dt);out.raw_w=raw_w;
     out.v=v;out.w=w;out.phase=(goal_distance<finish && v<.02)?samples.back().t:samples[index].t;out.remaining=remaining;

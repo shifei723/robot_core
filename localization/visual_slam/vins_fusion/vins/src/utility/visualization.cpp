@@ -50,7 +50,7 @@ void registerPub(rclcpp::Node::SharedPtr n)
     cameraposevisual.setLineWidth(0.01);
 }
 
-void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, const Eigen::Vector3d &V, double t)
+void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, const Eigen::Vector3d &V, const Eigen::Vector3d &body_omega, double t)
 {
     nav_msgs::msg::Odometry odometry;
 
@@ -60,6 +60,7 @@ void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, co
     odometry.header.stamp.nanosec = nsec_ts;
 
     odometry.header.frame_id = WORLD_FRAME_ID;
+    odometry.child_frame_id = BODY_FRAME_ID;
     odometry.pose.pose.position.x = P.x();
     odometry.pose.pose.position.y = P.y();
     odometry.pose.pose.position.z = P.z();
@@ -70,6 +71,11 @@ void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, co
     odometry.twist.twist.linear.x = V.x();
     odometry.twist.twist.linear.y = V.y();
     odometry.twist.twist.linear.z = V.z();
+    // Same IMU sample/time and bias estimate as fastPredictIMU. Angular
+    // velocity is expressed in body; linear velocity retains the legacy world contract.
+    odometry.twist.twist.angular.x = body_omega.x();
+    odometry.twist.twist.angular.y = body_omega.y();
+    odometry.twist.twist.angular.z = body_omega.z();
     pub_latest_odometry->publish(odometry);
 }
 
@@ -152,6 +158,10 @@ void pubOdometry(const Estimator &estimator, const std_msgs::msg::Header &header
         odometry.twist.twist.linear.x = estimator.Vs[WINDOW_SIZE].x();
         odometry.twist.twist.linear.y = estimator.Vs[WINDOW_SIZE].y();
         odometry.twist.twist.linear.z = estimator.Vs[WINDOW_SIZE].z();
+        const Eigen::Vector3d body_omega = estimator.gyr_0 - estimator.Bgs[WINDOW_SIZE];
+        odometry.twist.twist.angular.x = body_omega.x();
+        odometry.twist.twist.angular.y = body_omega.y();
+        odometry.twist.twist.angular.z = body_omega.z();
         pub_odometry->publish(odometry);
 
         geometry_msgs::msg::PoseStamped pose_stamped;

@@ -21,9 +21,10 @@
    注意 rtabmap 并不校验 odom 的 child_frame_id（CoreWrapper 里只在发布时用到
    该字段），它直接把消息位姿当成 map→frame_id，所以话题与 frame_id 必须成对改。
 
-   twist 原样透传: VINS 填的 twist.linear 是 world 系速度(estimator.Vs)，本就不符
+   twist.linear 原样透传: VINS 填的 twist.linear 是 world 系速度(estimator.Vs)，本就不符
    ROS "twist 表达在 child frame" 的约定，与 base frame 选哪个无关；
-   而 twist.angular 和 covariance VINS 都没填(全 0)。
+   twist.angular 为 VINS 同时刻 IMU 减偏置后的 body 系角速度，须旋转到 base；
+   协方差按相同变换传播（输入未提供时不虚构其置信度）。
 
 内置发散保护: VINS-Fusion 没有零速约束，相机长时间静止时加速度计 bias
       与重力方向不可解耦，bias 一漂位置就会二次积分爆炸（实测静止
@@ -40,6 +41,7 @@
   python3 odom_to_tf.py --ros-args -p max_speed:=0.0        # 0 = 关闭发散保护
 """
 import math
+import copy
 import time
 
 import rclpy
@@ -63,6 +65,21 @@ def quat_mul(a, b):
             aw * by - ax * bz + ay * bw + az * bx,
             aw * bz + ax * by - ay * bx + az * bw,
             aw * bw - ax * bx - ay * by - az * bz)
+
+
+def body_twist_to_base(twist):
+    """Keep legacy world-linear velocity; rotate body angular velocity/cross covariance.
+
+    Base axes in optical body coordinates are (z, -x, -y). The origins
+    coincide, so no lever-arm term is needed. Do not mutate input messages.
+    """
+    out = copy.deepcopy(twist)
+    omega = twist.twist.angular
+    out.twist.angular.x, out.twist.angular.y, out.twist.angular.z = omega.z, -omega.x, -omega.y
+    indices, signs = (0, 1, 2, 5, 3, 4), (1, 1, 1, 1, -1, -1)
+    out.covariance = [signs[i]*signs[j]*twist.covariance[6*indices[i]+indices[j]]
+                      for i in range(6) for j in range(6)]
+    return out
 
 
 class OdomToTf(Node):
@@ -198,7 +215,7 @@ class OdomToTf(Node):
             out.pose.pose.position.z = out_z
             out.pose.pose.orientation = t.transform.rotation
             out.pose.covariance = msg.pose.covariance
-            out.twist = msg.twist          # world 系速度，见文件头说明
+            out.twist = body_twist_to_base(msg.twist)  # 线速度 world，角速度 base
             self.pub.publish(out)
 
         self.count += 1

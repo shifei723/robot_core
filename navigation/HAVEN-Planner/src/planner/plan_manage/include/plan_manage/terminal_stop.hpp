@@ -33,9 +33,16 @@ class TerminalStop {
     const double nominal=std::max(0.,std::sqrt(a_lag*a_lag+2*deceleration*budget)-a_lag);
     // Counter physical overspeed instead of treating the retained command as measured velocity.
     const double cap=std::max(0.,nominal-.8*std::max(0.,measured_v-nominal));
+    // Capture the position goal SET when a conservative stopping envelope fits
+    // inside its existing acceptance radius. This avoids chasing a noisy
+    // point bearing (or turning around after a tiny overshoot) at low speed.
+    // Triangle inequality makes this independent of heading/scene/leg height.
+    const double speed=std::abs(measured_v);
+    const double stop_travel=speed*lag+speed*speed/(2*deceleration);
+    const bool safe_goal_capture=distance+stop_travel<=reached_radius;
     // Finite low-speed capture prevents asymptotic creeping at the zero-cap boundary.
     // This 15 mm entry band stays well inside the independently checked reached radius.
-    if(!braking_ && (distance<=capture_radius || (distance<=capture_radius+.015 && std::abs(measured_v)<velocity_tolerance))) {
+    if(!braking_ && (safe_goal_capture || distance<=capture_radius || (distance<=capture_radius+.015 && std::abs(measured_v)<velocity_tolerance))) {
       braking_=true;reference_motion_=0.;
     }
     if(braking_ && !reached_) {

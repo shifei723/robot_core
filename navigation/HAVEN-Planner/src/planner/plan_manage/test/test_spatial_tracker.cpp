@@ -84,6 +84,20 @@ int main(){
    short_energy+=a.w*a.w;long_energy+=b.w*b.w;
  }
  assert(long_energy<short_energy*.5);
+ // A stopped position-only endpoint must not rotate toward a noisy/behind carrot.
+ for(double heading:{-.8,0.,.8,2.8}) {
+   SpatialTracker endpoint;endpoint.setPath({{{0,0,.25},0,0,0},{{.1,0,.25},1,.1,0}});
+   auto cmd=endpoint.step({.11,.015},heading,.01,.3,.6,.3,.08);
+   assert(cmd.v==0. && cmd.raw_w==0. && cmd.w==0.);
+ }
+ // Below alignment threshold, pure-pursuit yaw is proportional to actual v.
+ SpatialTracker crawling;crawling.setPath(path);
+ auto crawl=crawling.step({0,0},.8,.01,.3,.6,.3,.08);
+ assert(std::abs(crawl.raw_w)<=2*crawl.v/.10+1e-9);
+ // Explicit alignment far from the goal remains available from complete rest.
+ SpatialTracker reverse;reverse.setPath(path);
+ auto align=reverse.step({0,0},2.8,.01,.3,.6,.3,.08);
+ assert(align.v==0. && align.raw_w<-.5);
  std::cout<<"Curved tracking maximum error="<<max_error<<" m\n";
  std::cout<<"PASS: bounded commands, retained speed on replanning, obstacle-preserving shortcuts\n";
 }

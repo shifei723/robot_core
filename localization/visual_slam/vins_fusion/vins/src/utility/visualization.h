@@ -48,7 +48,7 @@ extern int IMAGE_ROW, IMAGE_COL;
 
 void registerPub(rclcpp::Node::SharedPtr n);
 
-void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, const Eigen::Vector3d &V, double t);
+void pubLatestOdometry(const Eigen::Vector3d &P, const Eigen::Quaterniond &Q, const Eigen::Vector3d &V, const Eigen::Vector3d &body_omega, double t);
 
 void pubTrackImage(const cv::Mat &imgTrack, const double t);
 
