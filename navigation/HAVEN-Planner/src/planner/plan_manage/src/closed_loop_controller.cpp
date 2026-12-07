@@ -1,3 +1,4 @@
+#include "plan_manage/wheel_height_envelope.hpp"
 #include <stdexcept>
 #include <haven_planner_msgs/msg/dynamic_obstacle_array.hpp>
 #include <algorithm>
@@ -83,6 +84,10 @@ public:
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
 
     height_safety_enabled_ = declare_parameter<bool>("height_safety_enabled", false);
+    safety_.top=declare_parameter<double>("body_top_offset",.328);
+    safety_.margin=declare_parameter<double>("ceiling_margin",.03);
+    if(!std::isfinite(safety_.top)||safety_.top<0||!std::isfinite(safety_.margin)||safety_.margin<0)
+      throw std::invalid_argument("invalid height envelope geometry");
     prior_required_=declare_parameter<bool>("static_prior_required",false);
     if(prior_required_) prior_applied_sub_=create_subscription<sensor_msgs::msg::PointCloud2>("grid_map/static_prior_applied",1,
       [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
@@ -415,9 +420,10 @@ private:
       progress_anchor_=odom_pos_.head<2>();last_progress_time_=now().seconds();
     }
     traj_id_ = msg->traj_id;
-    if (have_odom_ && latest_leg_height_ > 0.0 && (now().seconds() - latest_leg_height_time_) < 0.5)
+    if (have_odom_ && latest_leg_height_ > 0.0 && (now().seconds() - latest_leg_height_time_) < 0.5) {
       traj_ground_z_ = odom_pos_.z() - (latest_leg_height_ + base_z_offset_);
-    else
+      safety_.ground=traj_ground_z_;
+    } else
       traj_ground_z_ = static_safety_.ground;
     exec_time_ = 0.0;
     last_update_time_ = now();
@@ -793,7 +799,16 @@ private:
     // height until the *trailing* edge has left it (current footprint cap).
     for(double ahead=0.1;ahead<=1.0;ahead+=0.1)
       target_z=std::min(target_z,traj_[0].evaluateDeBoorT(std::min(t+ahead,traj_duration_)).z());
-    const double z_off = traj_ground_z_ + base_z_offset_;
+    // Desired spline Z was generated with a ground-reference snapshot. Preserve
+    // its physical leg-height target when the current VIO/FK floor reference
+    // moves; do not overwrite VIO pose, and always check the measured body pose.
+    double current_ground=traj_ground_z_;
+    if(latest_leg_height_>0. && current.seconds()-latest_leg_height_time_<.5)
+      current_ground=odom_pos_.z()-(latest_leg_height_+base_z_offset_);
+    const HeightCommandReference height_reference{traj_ground_z_,current_ground,base_z_offset_};
+    target_z=height_reference.rebaseWorldTarget(target_z);
+    const double z_off=height_reference.currentOffset();
+    safety_.ground=current_ground;
     if (height_safety_enabled_) {
       double cap=safety_.sweptMaxBaseHeight(odom_pos_,odom_yaw_,v,w,0.6);
       if (cap<leg_height_min_+z_off) {

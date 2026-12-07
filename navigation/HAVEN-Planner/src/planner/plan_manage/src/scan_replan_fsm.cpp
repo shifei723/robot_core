@@ -352,6 +352,15 @@ namespace haven_planner
         final_pt, estimateYawFromSegment(final_prev, final_pt));
     if (final_occ <= 0)
       return true;
+    if (node_->get_parameter("manager.wheel_grid_trajectory").as_bool()) {
+      // A temporarily occupied nominal-height endpoint is not a replacement task
+      // goal. The local target and height-aware search select a checked staging
+      // point, and segment completion must continue toward the requested goal.
+      RCLCPP_WARN_THROTTLE(node_->get_logger(),*node_->get_clock(),5000,
+          "Nominal-height goal currently occupied; retain requested wheel-navigation goal");
+      return true;
+    }
+
 
     for (int i = sample_num; i >= 0; --i)
     {
@@ -784,9 +793,15 @@ namespace haven_planner
           RCLCPP_INFO(node_->get_logger(),
                       "Exiting EMERGENCY_STOP; switching to WAIT_TARGET for a new target");
           need_hover_stop_ = false;
-          have_target_ = false;
-          trigger_ = false;
-          changeFSMExecState(WAIT_TARGET, "EMERGENCY_EXIT");
+          if (node_->get_parameter("manager.wheel_grid_trajectory").as_bool() && have_target_) {
+            // This hover flag is raised by the retry budget, not an operator stop.
+            // Retain the task while parked; any resumed trajectory is checked again.
+            replan_fail_count_=0;next_plan_time_=node_->now().seconds()+.5;
+            changeFSMExecState(GEN_NEW_TRAJ,"PARKED_RETRY");
+          } else {
+            have_target_ = false;trigger_ = false;
+            changeFSMExecState(WAIT_TARGET,"EMERGENCY_EXIT");
+          }
         }
       }
 

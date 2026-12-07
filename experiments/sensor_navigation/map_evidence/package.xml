@@ -1,0 +1,6 @@
+<?xml version="1.0"?><package format="3">
+<name>sensor_navigation_map_evidence</name><version>0.1.0</version>
+<description>Export observed-free octomap leaves for sensor-driven navigation validation.</description>
+<maintainer email="shifei723@gmail.com">shifei</maintainer><license>Apache-2.0</license>
+<buildtool_depend>ament_cmake</buildtool_depend><depend>rclcpp</depend><depend>sensor_msgs</depend><depend>octomap_msgs</depend><depend>octomap</depend>
+<export><build_type>ament_cmake</build_type></export></package>

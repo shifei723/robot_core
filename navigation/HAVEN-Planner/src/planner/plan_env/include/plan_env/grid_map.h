@@ -248,6 +248,13 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
+  double height_reference_tolerance_{.003};
+  bool observed_free_enabled_{false};
+  double observed_free_stamp_{-1.}, observed_free_timeout_{.8};
+  std::unordered_set<Eigen::Vector3i,matrix_hash<Eigen::Vector3i>> observed_free_voxels_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr observed_free_sub_;
+  void observedFreeCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg);
+  bool observedFree(const Eigen::Vector3i& id) const;
   bool ground_filter_enabled_{false};
   haven_planner::ground::Config ground_config_;
   haven_planner::ground::Result ground_result_;
@@ -376,7 +383,7 @@ inline void GridMap::boundIndex(Eigen::Vector3i& id) {
 inline bool GridMap::isUnknown(const Eigen::Vector3i& id) {
   Eigen::Vector3i id1 = id;
   boundIndex(id1);
-  return !prior_voxels_.count(id1) && md_.occupancy_buffer_[toAddress(id1)] < mp_.clamp_min_log_ - 1e-3;
+  return !prior_voxels_.count(id1) && !observedFree(id1) && md_.occupancy_buffer_[toAddress(id1)] < mp_.clamp_min_log_ - 1e-3;
 }
 
 inline bool GridMap::isUnknown(const Eigen::Vector3d& pos) {
@@ -392,7 +399,7 @@ inline bool GridMap::isKnownFree(const Eigen::Vector3i& id) {
 
   // return md_.occupancy_buffer_[adr] >= mp_.clamp_min_log_ &&
   //     md_.occupancy_buffer_[adr] < mp_.min_occupancy_log_;
-  return !prior_voxels_.count(id1) && md_.occupancy_buffer_[adr] >= mp_.clamp_min_log_ && md_.occupancy_buffer_inflate_[adr] == 0;
+  return !prior_voxels_.count(id1) && (md_.occupancy_buffer_[adr] >= mp_.clamp_min_log_ || observedFree(id1)) && md_.occupancy_buffer_[adr] <= mp_.min_occupancy_log_ && md_.occupancy_buffer_inflate_[adr] == 0;
 }
 
 inline bool GridMap::isKnownOccupied(const Eigen::Vector3i& id) {
@@ -474,16 +481,20 @@ inline int GridMap::getInflateOccupancyAdaptive(const Eigen::Vector3d& pos, doub
 
   // 轨迹 z 是 base_link 世界高度，必须位于五连杆允许的高度范围内。
   // 同时约束三维 A* 的状态层数，避免从横梁下方无意义地向高空扩展。
-  if (pos(2) < mp_.height_min_pass_ || pos(2) > mp_.height_max_) return 1;
+  if (pos(2) < mp_.height_min_pass_ - height_reference_tolerance_ || pos(2) > mp_.height_max_) return 1;
+  // Project small FK/pose noise UP to the physical lower boundary. Clearance is
+  // checked at this higher body pose; no sub-limit command or clearance shortcut.
+  Eigen::Vector3d checked_pos=pos;
+  checked_pos.z()=std::max(pos.z(),mp_.height_min_pass_);
 
   bool verified = false;
   const double z_ceil = queryCeilingHeight(pos, yaw, &verified);
   if ((verified || mp_.allow_unverified_ceiling_clearance_) && std::isfinite(z_ceil)) {
     const double max_base_z = z_ceil - mp_.body_top_offset_ - mp_.ceiling_margin_;
-    return pos(2) <= max_base_z ? 0 : 1;
+    return checked_pos.z() <= max_base_z ? 0 : 1;
   }
 
-  return getInflateOccupancy(pos, yaw);
+  return getInflateOccupancy(checked_pos, yaw);
 }
 
 inline bool GridMap::isInWorldBound(const Eigen::Vector3d& pos) const {

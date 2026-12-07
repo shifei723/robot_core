@@ -19,6 +19,16 @@ void load_parameter(rclcpp::Node *node, const std::string &name, T &value, const
 void GridMap::initMap(rclcpp::Node *node)
 {
   node_ = node;
+  load_parameter(node_, "grid_map.height_reference_tolerance", height_reference_tolerance_, .003);
+  if (!std::isfinite(height_reference_tolerance_) || height_reference_tolerance_<0. || height_reference_tolerance_>.005)
+    throw std::invalid_argument("height_reference_tolerance must be in [0, 0.005] m");
+  load_parameter(node_, "grid_map.observed_free_enabled", observed_free_enabled_, false);
+  load_parameter(node_, "grid_map.observed_free_timeout", observed_free_timeout_, .8);
+  if (!std::isfinite(observed_free_timeout_) || observed_free_timeout_ <= 0.)
+    throw std::invalid_argument("observed_free_timeout must be finite and positive");
+  if (observed_free_enabled_) observed_free_sub_=node_->create_subscription<sensor_msgs::msg::PointCloud2>(
+      "grid_map/observed_free",rclcpp::QoS(1).reliable().transient_local(),
+      std::bind(&GridMap::observedFreeCallback,this,std::placeholders::_1));
   load_parameter(node_, "grid_map.ground_filter_enabled", ground_filter_enabled_, false);
   load_parameter(node_, "grid_map.ground_filter.voxel_size", ground_config_.voxel_size, .10);
   load_parameter(node_, "grid_map.ground_filter.seed_band", ground_config_.seed_band, .15);
@@ -360,6 +370,7 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
                                    bool* clearance_verified, double radius, double offset)
 {
   bool verified = true;
+  double lowest_unknown = std::numeric_limits<double>::infinity();
   std::vector<Eigen::Vector2d> custom_offsets;
   if (radius >= 0.0) {
     const int cells=static_cast<int>(std::ceil(radius/mp_.resolution_));
@@ -378,6 +389,8 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
   }
 
   const double unknown_thresh = mp_.clamp_min_log_ - 1e-3;
+  const double free_age = node_->now().seconds()-observed_free_stamp_;
+  const bool free_ready = observed_free_enabled_ && observed_free_stamp_>=0. && free_age>=-.05 && free_age<=observed_free_timeout_;
   const double cos_yaw = std::cos(yaw);
   const double sin_yaw = std::sin(yaw);
 
@@ -410,7 +423,10 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
       const auto prior=prior_columns_.find(id_xy.head<2>());
       if(prior!=prior_columns_.end()) z_ceil=std::min(z_ceil,prior->second);
       const int iz_begin = std::max(id_start(2), mp_.map_bound_min_idx_(2));
-      const int iz_end = std::min(id_limit(2), mp_.map_bound_max_idx_(2));
+      int iz_end = std::min(id_limit(2), mp_.map_bound_max_idx_(2));
+      // A known prior ceiling ends this column: space above it is irrelevant to passage below it.
+      if (prior!=prior_columns_.end())
+        iz_end=std::min(iz_end,static_cast<int>(std::llround(prior->second*mp_.resolution_inv_))-1);
       for (int iz = iz_begin; iz <= iz_end; ++iz)
       {
         const double log_odds = md_.occupancy_buffer_[toAddress(id_xy(0), id_xy(1), iz)];
@@ -426,12 +442,14 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
         // 未观测: 默认不能确认下方为空；但仍继续扫描，以便静态仿真
         // 能识别更高处已观测到的横梁净空。真实模式仍会因 verified=false
         // 回退到保守膨胀查询。
-        if (log_odds < unknown_thresh)
-          verified = false;
+        if (log_odds < unknown_thresh && !(free_ready && observed_free_voxels_.count(Eigen::Vector3i(id_xy.x(),id_xy.y(),iz))))
+          lowest_unknown = std::min(lowest_unknown,iz*mp_.resolution_);
       }
     }
   }
 
+  // Only unknown volume BELOW the lowest footprint ceiling can obstruct the fitted body.
+  verified = verified && lowest_unknown >= std::min(z_ceil,z_limit)-1e-9;
   if (clearance_verified) *clearance_verified = verified;
   return z_ceil;
 }
@@ -1545,4 +1563,24 @@ void GridMap::publishGroundDebug() {
     msg.header.frame_id=mp_.frame_id_; msg.header.stamp=node_->now(); pub->publish(msg);
   };
   publish(ground_debug_pub_,ground); publish(obstacle_debug_pub_,obstacles);
+}
+
+// External evidence must be observed-free voxels from a mapper, never a filled bounding box.
+void GridMap::observedFreeCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
+  if(msg->header.frame_id!=mp_.frame_id_ || msg->width*static_cast<uint64_t>(msg->height)>2000000) return;
+  const double stamp=rclcpp::Time(msg->header.stamp).seconds(), age=node_->now().seconds()-stamp;
+  if(age<-.05 || age>observed_free_timeout_) return;
+  pcl::PointCloud<pcl::PointXYZ> cloud; pcl::fromROSMsg(*msg,cloud);
+  decltype(observed_free_voxels_) next;
+  for(const auto& p:cloud) {
+    const Eigen::Vector3d point(p.x,p.y,p.z);
+    if(!point.allFinite() || !isInMap(point)) continue;
+    Eigen::Vector3i id;posToIndex(point,id);next.insert(id);
+  }
+  observed_free_voxels_.swap(next);observed_free_stamp_=stamp;
+}
+bool GridMap::observedFree(const Eigen::Vector3i& id) const {
+  if(!observed_free_enabled_ || observed_free_stamp_<0.) return false;
+  const double age=node_->now().seconds()-observed_free_stamp_;
+  return age>=-.05 && age<=observed_free_timeout_ && observed_free_voxels_.count(id);
 }

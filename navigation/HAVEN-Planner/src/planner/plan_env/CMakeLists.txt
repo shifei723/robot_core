@@ -44,6 +44,9 @@ ament_export_dependencies(
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_observed_free test/test_observed_free.cpp)
+  target_link_libraries(test_observed_free plan_env)
+  ament_target_dependencies(test_observed_free rclcpp sensor_msgs)
   ament_add_gtest(test_local_ground test/test_local_ground.cpp)
   target_include_directories(test_local_ground PRIVATE include)
   target_link_libraries(test_local_ground plan_env)

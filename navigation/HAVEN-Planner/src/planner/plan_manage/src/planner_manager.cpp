@@ -1,3 +1,4 @@
+#include <plan_manage/wheel_height_envelope.hpp>
 #include <sstream>
 // #include <fstream>
 #include <plan_manage/planner_manager.h>
@@ -423,14 +424,22 @@ namespace haven_planner
       for(const auto& [id,track]:dynamic_tracks_.bank.tracks)
         if(track.unknown && track.predict(0,"cv").clearance(p.head<2>(),track.collision_radius)<0) return true;
     if (!wheel_grid_trajectory_) return grid_map_->getInflateOccupancyAdaptive(p,yaw)!=0;
-    const double ceiling=grid_map_->queryCeilingHeight(p,yaw,nullptr,
+    bool verified=false;
+    const double ceiling=grid_map_->queryCeilingHeight(p,yaw,&verified,
         node_->get_parameter("manager.execution_radius").as_double(),
         node_->get_parameter("manager.execution_offset").as_double());
+    const bool height_ok=wheelHeightWithinEnvelope(p.z(),dynamic_ground_offset_,
+        node_->get_parameter("manager.execution_height_min").as_double(),
+        node_->get_parameter("manager.execution_height_max").as_double(),
+        node_->get_parameter("grid_map.body_top_offset").as_double(),
+        node_->get_parameter("grid_map.ceiling_margin").as_double(),ceiling,
+        node_->get_parameter("grid_map.height_reference_tolerance").as_double());
+    const bool conservative_collision=!verified &&
+        !node_->get_parameter("grid_map.allow_unverified_ceiling_clearance").as_bool() &&
+        grid_map_->getInflateOccupancy(p,yaw)!=0;
     return !grid_map_->isInMap(p) ||
            (node_->get_parameter("grid_map.world_bound_enable").as_bool() && !grid_map_->isInWorldBound(p)) ||
-           p.z()<node_->get_parameter("manager.execution_height_min").as_double()-1e-6 ||
-           p.z()>node_->get_parameter("manager.execution_height_max").as_double()+1e-6 ||
-           (std::isfinite(ceiling) && p.z()+0.328+0.05>ceiling+1e-6);
+           !height_ok || conservative_collision;
   }
 
   bool SCANPlannerManager::planWheelTrajectory(const Eigen::Vector3d &start,
@@ -444,7 +453,7 @@ namespace haven_planner
     } profile{node_->get_logger()};
     auto search = bspline_optimizer_rebound_->a_star_;
     const double height_anchor=node_->get_parameter("manager.height_lattice_anchor").as_double();
-    search->height_lattice_anchor=height_anchor>=0. ? height_anchor : std::numeric_limits<double>::quiet_NaN();
+    search->height_lattice_anchor=height_anchor>=0. ? height_anchor+dynamic_ground_offset_ : std::numeric_limits<double>::quiet_NaN();
     // Always obtain a hard-safe geometry seed. Spatial FRS is a preference,
     // so exhausting its refinement budget must not erase a feasible corridor.
     const double configured_heuristic=node_->get_parameter("manager.wheel_search_heuristic").as_double();
@@ -578,7 +587,7 @@ namespace haven_planner
       // Search waypoints are safe but a smoothed height transition can cut a
       // narrow ceiling corner. Descend at the current pose, traverse low, then
       // restore at the goal. All segments and the final curve are checked.
-      const double low=node_->get_parameter("manager.execution_height_min").as_double();
+      const double low=node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_;
       std::vector<Eigen::Vector3d> fallback{start,Eigen::Vector3d(start.x(),start.y(),low)};
       for(const auto& p:raw_path) fallback.emplace_back(p.x(),p.y(),low);
       fallback.emplace_back(goal.x(),goal.y(),low);fallback.push_back(goal);
@@ -616,8 +625,8 @@ namespace haven_planner
         joint_rollout_.config.braking=dynamic_local_.config.braking;
         const double radius=node_->get_parameter("manager.execution_radius").as_double();
         const double offset=node_->get_parameter("manager.execution_offset").as_double();
-        const double low=node_->get_parameter("manager.execution_height_min").as_double();
-        const double high=node_->get_parameter("manager.execution_height_max").as_double();
+        const double low=node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_;
+        const double high=node_->get_parameter("manager.execution_height_max").as_double()+dynamic_ground_offset_;
         const bool world_bound=node_->get_parameter("grid_map.world_bound_enable").as_bool();
         const double resolution=grid_map_->getResolution(),tile=std::max(.08,resolution);
         std::map<std::pair<int,int>,bool> certificates;
@@ -632,7 +641,7 @@ namespace haven_planner
             Eigen::Vector3d q((key.first+.5)*tile,(key.second+.5)*tile,p.z());
             const double enlarged=radius+std::abs(offset)+std::sqrt(.5)*tile+std::sqrt(2.)*resolution;
             const double ceiling=grid_map_->queryCeilingHeight(q,0.,nullptr,enlarged,0.);
-            bool certified=!std::isfinite(ceiling) || q.z()+.328+.05<=ceiling+1e-6;
+            bool certified=!std::isfinite(ceiling) || q.z()+node_->get_parameter("grid_map.body_top_offset").as_double()+node_->get_parameter("grid_map.ceiling_margin").as_double()<=ceiling+1e-6;
             for(double x:{-.5,.5})for(double y:{-.5,.5}){
               Eigen::Vector3d corner=q+Eigen::Vector3d(x*tile,y*tile,0.);
               certified=certified && grid_map_->isInMap(corner) && (!world_bound || grid_map_->isInWorldBound(corner));
@@ -641,7 +650,7 @@ namespace haven_planner
           }
           if(found->second)return true;
           const double ceiling=grid_map_->queryCeilingHeight(p,yaw,nullptr,radius,offset);
-          return !std::isfinite(ceiling) || p.z()+.328+.05<=ceiling+1e-6;
+          return !std::isfinite(ceiling) || p.z()+node_->get_parameter("grid_map.body_top_offset").as_double()+node_->get_parameter("grid_map.ceiling_margin").as_double()<=ceiling+1e-6;
         };
         joint_choice=joint_rollout_.choose(execution_pose_,execution_yaw_,execution_speed_,execution_yaw_rate_,
           path.back(),path,views,free,joint_packet.stamp);
