@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <geometry_msgs/msg/transform_stamped.hpp>
+#include <sensor_msgs/point_cloud2_iterator.hpp>
 
 namespace
 {
@@ -19,6 +20,10 @@ void load_parameter(rclcpp::Node *node, const std::string &name, T &value, const
 void GridMap::initMap(rclcpp::Node *node)
 {
   node_ = node;
+  load_parameter(node_, "grid_map.subvoxel_ceiling_enabled",subvoxel_ceiling_,true);
+  load_parameter(node_, "grid_map.ceiling_surface_margin",ceiling_surface_margin_,.01);
+  if(!std::isfinite(ceiling_surface_margin_) || ceiling_surface_margin_<0.)
+    throw std::invalid_argument("ceiling_surface_margin must be finite and nonnegative");
   load_parameter(node_, "grid_map.height_reference_tolerance", height_reference_tolerance_, .003);
   if (!std::isfinite(height_reference_tolerance_) || height_reference_tolerance_<0. || height_reference_tolerance_>.005)
     throw std::invalid_argument("height_reference_tolerance must be in [0, 0.005] m");
@@ -212,6 +217,7 @@ void GridMap::initMap(rclcpp::Node *node)
 
   int buffer_size = mp_.map_voxel_num_(0) * mp_.map_voxel_num_(1) * mp_.map_voxel_num_(2);
 
+  surface_min_z_.assign(buffer_size,std::numeric_limits<float>::infinity());
   md_.occupancy_buffer_ = vector<double>(buffer_size, mp_.clamp_min_log_ - mp_.unknown_flag_);
   md_.occupancy_buffer_inflate_ = vector<char>(buffer_size, 0);
   md_.occupancy_buffer_inflate_cnt_ = vector<int>(buffer_size, 0);
@@ -321,7 +327,7 @@ void GridMap::rebuildInflationOffsets()
     for (int y = -inf_step_xy; y <= inf_step_xy; ++y)
     {
       Eigen::Vector2d offset_xy(x * mp_.resolution_, y * mp_.resolution_);
-      if (offset_xy.norm() >= double_radius)
+      if (offset_xy.norm() > double_radius + 1e-12)
         continue;
 
       for (int z = -inf_step_z_down; z <= inf_step_z_up; ++z)
@@ -335,7 +341,7 @@ void GridMap::rebuildInflationOffsets()
     for (int y = -inf_step_xy; y <= inf_step_xy; ++y)
     {
       Eigen::Vector2d offset_xy(x * mp_.resolution_, y * mp_.resolution_);
-      if (offset_xy.norm() >= double_radius)
+      if (offset_xy.norm() > double_radius + 1e-12)
         continue;
       md_.ceiling_offsets_.push_back(offset_xy);
     }
@@ -365,6 +371,49 @@ void GridMap::setGroundZ(double z_ground)
   mp_.ground_height_ = z_ground;
   mp_.height_min_pass_ = mp_.base_height_min_pass_ + z_ground;
   mp_.height_max_ = mp_.base_height_max_ + z_ground;
+}
+
+int GridMap::refinedInflateOccupancy(const Eigen::Vector3i& id,double base_z) {
+  const int address=toAddress(id);
+  // Separate key range from the two freshness variants of XY column scans.
+  const int key=2*mp_.map_voxel_num_.x()*mp_.map_voxel_num_.y()+address;
+  auto cached=clearance_columns_.find(key);
+  double lower=std::numeric_limits<double>::infinity();bool accounted=false;
+  if(clearance_batch_ && cached!=clearance_columns_.end()) {
+    lower=cached->second.first;accounted=cached->second.second>0.;
+  } else {
+    const int expected=md_.occupancy_buffer_inflate_cnt_[address];
+    int sources=0;
+    for(const auto& offset:md_.inflate_offsets_) {
+      const Eigen::Vector3i source=id-offset;
+      if(!isInMap(source))continue;
+      if(md_.occupancy_buffer_[toAddress(source)]<=mp_.min_occupancy_log_)continue;
+      ++sources;lower=std::min(lower,voxelCeilingLower(source));
+    }
+    accounted=expected>0 && sources==expected;
+    if(clearance_batch_)clearance_columns_.emplace(key,std::make_pair(lower,accounted?1.:0.));
+  }
+  // Do not erase unexplained inflation or any low/side obstacle. Only an
+  // entirely accounted set of overhead sources can authorize passage below.
+  if(!accounted || !std::isfinite(lower))return 1;
+  return base_z+mp_.body_top_offset_+mp_.ceiling_margin_<=lower ? 0 : 1;
+}
+
+double GridMap::voxelCeilingLower(const Eigen::Vector3i& id) {
+  const double bottom=id.z()*mp_.resolution_;
+  double lower=std::numeric_limits<double>::infinity();
+  const int address=toAddress(id);
+  if(md_.occupancy_buffer_[address]>mp_.min_occupancy_log_) {
+    const double surface=surface_min_z_[address];
+    lower=subvoxel_ceiling_ && std::isfinite(surface)?surface-ceiling_surface_margin_:bottom;
+  }
+  if(prior_voxels_.count(id)) {
+    const auto surface=prior_surface_min_z_.find(id);
+    const double bound=subvoxel_ceiling_ && surface!=prior_surface_min_z_.end()?
+        surface->second-ceiling_surface_margin_:bottom;
+    lower=std::min(lower,bound);
+  }
+  return std::isfinite(lower)?lower:bottom;
 }
 
 double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
@@ -402,7 +451,13 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
 
   Eigen::Vector3i id_start, id_limit;
   posToIndex(Eigen::Vector3d(pos(0), pos(1), z_start), id_start);
-  posToIndex(Eigen::Vector3d(pos(0), pos(1), z_limit), id_limit);
+  // This query excludes voxel CENTRES at/below ground + resolution (see
+  // contract above), not voxel bottom faces. Bottom-face indexing includes
+  // the ground cell whenever FK/odometry leave a small negative ground offset.
+  // Keep the exclusion criterion stable under Float32 transport roundoff.
+  const double ground_roundoff=4.*std::numeric_limits<float>::epsilon()*std::max(1.,std::abs(z_start));
+  id_start.z()=static_cast<int>(std::floor((z_start+.5*mp_.resolution_+ground_roundoff)*mp_.resolution_inv_));
+  posToIndex(Eigen::Vector3d(pos(0), pos(1), z_limit+(subvoxel_ceiling_?ceiling_surface_margin_:0.)), id_limit);
 
   double z_ceil = std::numeric_limits<double>::infinity();
 
@@ -442,11 +497,16 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
         const int iz_begin=std::max(id_start(2),mp_.map_bound_min_idx_(2));
         int iz_end=std::min(id_limit(2),mp_.map_bound_max_idx_(2));
         if(prior!=prior_columns_.end())
-          iz_end=std::min(iz_end,static_cast<int>(std::llround(prior->second*mp_.resolution_inv_))-1);
+          iz_end=std::min(iz_end,static_cast<int>(std::ceil((prior->second+(subvoxel_ceiling_?ceiling_surface_margin_:0.))*mp_.resolution_inv_))-1);
         for(int iz=iz_begin;iz<=iz_end;++iz) {
           const double log_odds=md_.occupancy_buffer_[toAddress(id_xy(0),id_xy(1),iz)];
           if(log_odds>mp_.min_occupancy_log_) {
-            column_ceiling=std::min(column_ceiling,iz*mp_.resolution_);break;
+            column_ceiling=std::min(column_ceiling,voxelCeilingLower(Eigen::Vector3i(id_xy.x(),id_xy.y(),iz)));
+            // A higher measured cell can have a lower confidence bound than
+            // a voxel-only hit when uncertainty exceeds one cell. Stop only
+            // once no higher cell can improve the current lower bound.
+            if((iz+1)*mp_.resolution_-(subvoxel_ceiling_?ceiling_surface_margin_:0.)>=column_ceiling)break;
+            continue;
           }
           if(log_odds<unknown_thresh && !(free_ready && observed_free_voxels_.count(Eigen::Vector3i(id_xy.x(),id_xy.y(),iz))))
             column_unknown=std::min(column_unknown,iz*mp_.resolution_);
@@ -459,13 +519,17 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
   }
 
   // Only unknown volume BELOW the lowest footprint ceiling can obstruct the fitted body.
-  verified = verified && lowest_unknown >= std::min(z_ceil,z_limit)-1e-9;
+  // Measured surfaces originate in FLOAT32 PointCloud2 fields. Only absorb
+  // their representational roundoff, never an unknown voxel or sensor error.
+  const double roundoff=2.*std::numeric_limits<float>::epsilon()*std::max(1.,std::abs(z_limit));
+  verified = verified && lowest_unknown >= std::min(z_ceil,z_limit)-roundoff;
   if (clearance_verified) *clearance_verified = verified;
   return z_ceil;
 }
 
 void GridMap::resetAllMapData()
 {
+  std::fill(surface_min_z_.begin(),surface_min_z_.end(),std::numeric_limits<float>::infinity());
   std::fill(md_.occupancy_buffer_.begin(), md_.occupancy_buffer_.end(), mp_.clamp_min_log_ - mp_.unknown_flag_);
   std::fill(md_.occupancy_buffer_inflate_.begin(), md_.occupancy_buffer_inflate_.end(), 0);
   std::fill(md_.occupancy_buffer_inflate_cnt_.begin(), md_.occupancy_buffer_inflate_cnt_.end(), 0);
@@ -536,6 +600,10 @@ void GridMap::applyOccupancyUpdate(const Eigen::Vector3i& id, double new_log_odd
   const bool was_occ = md_.occupancy_buffer_[addr] > mp_.min_occupancy_log_;
   const bool now_occ = new_log_odds > mp_.min_occupancy_log_;
 
+  // Retain early positive hit evidence until it becomes occupied. Clear it
+  // when negative/free evidence removes occupancy; sliding/reset clears too.
+  if(!now_occ && new_log_odds<=md_.occupancy_buffer_[addr])
+    surface_min_z_[addr]=std::numeric_limits<float>::infinity();
   md_.occupancy_buffer_[addr] = new_log_odds;
   if (was_occ != now_occ)
     updateInflation(id, now_occ ? 1 : -1);
@@ -555,6 +623,7 @@ void GridMap::resetCellByAddress(int addr)
   if (md_.occupancy_buffer_[addr] > mp_.min_occupancy_log_)
     updateInflation(id_g, -1);
 
+  surface_min_z_[addr]=std::numeric_limits<float>::infinity();
   md_.occupancy_buffer_[addr] = mp_.clamp_min_log_ - mp_.unknown_flag_;
   md_.count_hit_[addr] = 0;
   md_.count_hit_and_miss_[addr] = 0;
@@ -655,6 +724,7 @@ void GridMap::updateSlidingMap(const Eigen::Vector3d& center)
 
   for (int addr : clear_addrs)
   {
+    surface_min_z_[addr]=std::numeric_limits<float>::infinity();
     md_.occupancy_buffer_[addr] = mp_.clamp_min_log_ - mp_.unknown_flag_;
     md_.occupancy_buffer_inflate_cnt_[addr] = 0;
     md_.occupancy_buffer_inflate_[addr] = 0;
@@ -718,6 +788,8 @@ int GridMap::setCacheOccupancy(Eigen::Vector3d pos, int occ)
 
   if (occ == 1)
   {
+    const float measured=std::nextafter(static_cast<float>(pos.z()),-std::numeric_limits<float>::infinity());
+    surface_min_z_[idx_ctns]=std::min(surface_min_z_[idx_ctns],measured);
     md_.count_hit_[idx_ctns] += 1;
     md_.flag_hit_[idx_ctns] = md_.raycast_num_;
   }
@@ -1279,15 +1351,19 @@ void GridMap::priorCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
   const double age=(node_->now()-rclcpp::Time(msg->header.stamp)).seconds();
   if(age<-.05 || age>.8) return;
   pcl::PointCloud<pcl::PointXYZ> cloud;pcl::fromROSMsg(*msg,cloud);
-  decltype(prior_voxels_) voxels;decltype(prior_columns_) columns;
+  decltype(prior_voxels_) voxels;decltype(prior_columns_) columns;decltype(prior_surface_min_z_) surfaces;
   for(const auto& p:cloud) {
     if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||p.z<=mp_.ground_height_+mp_.resolution_)continue;
     Eigen::Vector3i id;posToIndex(Eigen::Vector3d(p.x,p.y,p.z),id);
-    voxels.insert(id);Eigen::Vector2i xy=id.head<2>();double z=id.z()*mp_.resolution_;
+    voxels.insert(id);
+    const auto sample=surfaces.find(id);
+    if(sample==surfaces.end())surfaces.emplace(id,p.z);else sample->second=std::min(sample->second,double(p.z));
+    Eigen::Vector2i xy=id.head<2>();
+    const double z=subvoxel_ceiling_?double(p.z)-ceiling_surface_margin_:id.z()*mp_.resolution_;
     const auto found=columns.find(xy);
     if(found==columns.end()) columns.emplace(xy,z);else found->second=std::min(found->second,z);
   }
-  prior_voxels_.swap(voxels);prior_columns_.swap(columns);
+  prior_voxels_.swap(voxels);prior_columns_.swap(columns);prior_surface_min_z_.swap(surfaces);
   // A header-only acknowledgement is sent only after the planner layer is replaced.
   sensor_msgs::msg::PointCloud2 applied;applied.header=msg->header;prior_applied_pub_->publish(applied);
 }
@@ -1346,7 +1422,22 @@ void GridMap::publishMap()
   cloud.header.frame_id = mp_.frame_id_;
   sensor_msgs::msg::PointCloud2 cloud_msg;
 
-  pcl::toROSMsg(cloud, cloud_msg);
+  // Preserve XYZ voxel centers for existing consumers. The extra field carries
+  // the SAME lower-bound certificate used by search and final certification.
+  sensor_msgs::PointCloud2Modifier modifier(cloud_msg);
+  modifier.setPointCloud2Fields(4,"x",1,sensor_msgs::msg::PointField::FLOAT32,
+    "y",1,sensor_msgs::msg::PointField::FLOAT32,"z",1,sensor_msgs::msg::PointField::FLOAT32,
+    "ceiling_lower_z",1,sensor_msgs::msg::PointField::FLOAT32);
+  modifier.resize(cloud.size());
+  sensor_msgs::PointCloud2Iterator<float> x(cloud_msg,"x"),y(cloud_msg,"y"),z(cloud_msg,"z"),lower(cloud_msg,"ceiling_lower_z");
+  for(const auto& p:cloud) {
+    *x=p.x;*y=p.y;*z=p.z;
+    Eigen::Vector3i id;posToIndex(Eigen::Vector3d(p.x,p.y,p.z),id);
+    *lower=std::nextafter(static_cast<float>(voxelCeilingLower(id)),-std::numeric_limits<float>::infinity());
+    ++x;++y;++z;++lower;
+  }
+  cloud_msg.header.frame_id=mp_.frame_id_;
+  cloud_msg.is_dense=true;
   cloud_msg.header.stamp = node_->now();
   map_pub_->publish(cloud_msg);
 }

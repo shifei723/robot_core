@@ -962,6 +962,8 @@ namespace haven_planner
 
     LocalTrajData *info = &planner_manager_->local_data_;
     auto map = planner_manager_->grid_map_;
+    map->beginClearanceBatch();
+    struct BatchEnd { GridMap* map;~BatchEnd(){map->endClearanceBatch();} } batch_end{map.get()};
 
     if (exec_state_ == WAIT_TARGET || (collision_horizon_>0 && exec_state_!=EXEC_TRAJ) || info->start_time_.seconds() < 1e-5)
       return;
@@ -1012,6 +1014,15 @@ namespace haven_planner
               spatial_feedback_speed_,spatial_feedback_acceleration_):t-t_cur;
       if (planner_manager_->trajectoryCollision(pos, estimateYawFromSegment(pos, pos_next)))
       {
+        bool ceiling_verified=false;
+        const double heading=estimateYawFromSegment(pos,pos_next);
+        const double ceiling=map->queryCeilingHeight(pos,heading,&ceiling_verified,
+            node_->get_parameter("manager.execution_radius").as_double(),
+            node_->get_parameter("manager.execution_offset").as_double());
+        RCLCPP_INFO_THROTTLE(node_->get_logger(),*node_->get_clock(),2000,
+            "SAFETY_REJECT xyz=%.6f %.6f %.6f body=%.6f %.6f %.6f phase=%.3f arrival=%.3f spatial=%d verified=%d ceiling=%.6f inflated=%d",
+            pos.x(),pos.y(),pos.z(),odom_pos_.x(),odom_pos_.y(),odom_pos_.z(),
+            t_cur,arrival,spatial_execution,ceiling_verified,ceiling,map->getInflateOccupancy(pos,heading));
         // In bounded mode, planning runs only in the FSM, never inside this timer.
         if (collision_horizon_>0) {
           if (arrival<emergency_time_) {

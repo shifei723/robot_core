@@ -11,10 +11,11 @@ import numpy as np
 from PIL import Image,ImageDraw,ImageFont
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/planner/plan_manage/scripts'))
 import leg_height_control as legs
+from report_multi_encounter import load_trace
 
 class Render:
  def __init__(self,run,assets):
-  self.trace=json.loads((run/'trace.json').read_text());self.result=json.loads((run/'summary.json').read_text())
+  self.trace=load_trace(run);self.result=json.loads((run/'summary.json').read_text())
   self.goal=np.array(self.result.get('goal',[3.,0.]),float)
   self.frames=list(np.load(run/'snapshots.npz',allow_pickle=True)['frames'])
   self.model=mujoco.MjModel.from_xml_path(str(assets/'assets/mjcf/scene_flat.xml'))

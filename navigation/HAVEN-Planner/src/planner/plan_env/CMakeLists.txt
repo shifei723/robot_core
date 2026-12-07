@@ -44,6 +44,9 @@ ament_export_dependencies(
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_ceiling_surface test/test_ceiling_surface.cpp)
+  target_link_libraries(test_ceiling_surface plan_env)
+  ament_target_dependencies(test_ceiling_surface rclcpp sensor_msgs nav_msgs)
   ament_add_gtest(test_observed_free test/test_observed_free.cpp)
   target_link_libraries(test_observed_free plan_env)
   ament_target_dependencies(test_observed_free rclcpp sensor_msgs)

@@ -1,22 +1,38 @@
 #!/usr/bin/env python3
 """Evaluate multi-target perception and navigation; truth is evaluation-only."""
-import argparse,json
+import argparse,json,gzip
 from pathlib import Path
 from collections import Counter,defaultdict
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 
+def load_trace(run):
+    path=Path(run)/'trace.json'
+    if path.exists():return json.loads(path.read_text())
+    with gzip.open(Path(run)/'trace.json.gz','rt',encoding='utf-8') as f:return json.load(f)
+
+
+def truth_is_moving(summary,identity,t):
+    onset=summary['multi_onsets'].get(identity)
+    if onset is None or t<onset['t']:return False
+    spec=next(x for x in summary['multi_specs'] if x['id']==identity)
+    if 'waypoints' in spec:
+        from indoor_scenario import actor_state
+        motion=summary.get('actor_motion',{})
+        _,velocity=actor_state(spec,t-onset['t'],motion.get('acceleration',.4),motion.get('corner_pause',.25))
+        return bool(np.linalg.norm(velocity)>1e-8)
+    length=np.linalg.norm(np.array(spec['end'])-spec['start']) if 'start' in spec else abs(spec['end_y']-spec['start_y'])
+    return t<onset['t']+length/spec['speed']
+
+
 def evaluate(run):
-    s=json.loads((run/'summary.json').read_text());r=json.loads((run/'trace.json').read_text())
+    s=json.loads((run/'summary.json').read_text());r=load_trace(run)
     poses=r['poses'];start=s.get('encounter_onset',{}).get('t',float('inf'))
     times=np.array([a['t'] for a in poses]);track_times=np.array([a['t'] for a in r['tracks']])
     seen=defaultdict(set);dynamic=Counter();limiting=Counter();max_dynamic=0;max_frs=0;switches=Counter();last_id={};errors=[];false_dynamic=Counter();motion_limiting=Counter()
     def moving_truth(identity,t):
-        onset=s['multi_onsets'].get(identity)
-        spec=next(x for x in s['multi_specs'] if x['id']==identity)
-        length=np.linalg.norm(np.array(spec['end'])-spec['start']) if 'start' in spec else abs(spec['end_y']-spec['start_y'])
-        return bool(onset is not None and onset['t']<=t<onset['t']+length/spec['speed'])
+        return truth_is_moving(s,identity,t)
     def truth(t):
         return poses[min(np.searchsorted(times,t),len(poses)-1)]['truth']
     def match(objs,t):

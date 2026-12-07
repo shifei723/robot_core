@@ -3,14 +3,14 @@
 import argparse,json
 from pathlib import Path
 import numpy as np
-from report_multi_encounter import evaluate
+from report_multi_encounter import evaluate,load_trace
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('runs',type=Path,nargs='+');p.add_argument('--output',type=Path,required=True)
 a=p.parse_args();results=[]
 for run in a.runs:
     summary=json.loads((run/'summary.json').read_text())
-    trace=json.loads((run/'trace.json').read_text());rows=trace['poses']
+    trace=load_trace(run);rows=trace['poses']
     result=evaluate(run);result['strict_simultaneous_multi_interaction_pass']=result.pop('pass')
     result['scene_reference']=summary.get('scene_reference')
     result['goal']=summary['goal']

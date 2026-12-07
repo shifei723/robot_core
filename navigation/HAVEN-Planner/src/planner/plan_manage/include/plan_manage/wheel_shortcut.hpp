@@ -120,4 +120,22 @@ std::vector<Eigen::Vector3d> shortcutWheelPath(const std::vector<Eigen::Vector3d
   }
   return result;
 }
+// The minimum-height fallback promises to descend in place, traverse, then
+// restore in place. Simplify ONLY its constant-height horizontal part; a
+// visibility shortcut across the vertical corners can reintroduce a sloping
+// entry that clips a discontinuous ceiling/inflation boundary.
+template<class CollisionFree>
+std::vector<Eigen::Vector3d> lowWheelCorridor(const std::vector<Eigen::Vector3d>& seed,
+    const Eigen::Vector3d& start,const Eigen::Vector3d& goal,double low,
+    double spacing,CollisionFree free) {
+  std::vector<Eigen::Vector3d> horizontal{{start.x(),start.y(),low}};
+  for(const auto& p:seed)horizontal.emplace_back(p.x(),p.y(),low);
+  horizontal.emplace_back(goal.x(),goal.y(),low);
+  horizontal=shortcutWheelPath(horizontal,spacing,free);
+  std::vector<Eigen::Vector3d> result{start};
+  result.insert(result.end(),horizontal.begin(),horizontal.end());
+  result.push_back(goal);
+  return result;
+}
+
 }

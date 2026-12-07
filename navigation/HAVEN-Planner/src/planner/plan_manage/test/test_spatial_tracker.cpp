@@ -39,6 +39,17 @@ int main(){
    for(size_t i=1;i<shortened.size();++i)for(int k=0;k<=100;++k)
      assert(cap(shortened[i-1]+(shortened[i]-shortened[i-1])*(k/100.),0.));
  }
+ {
+   const Eigen::Vector3d a(0,0,.28),b(4,0,.28);
+   auto ceiling=[](const Eigen::Vector3d& p,double){return p.x()<=1.7 || p.x()>=3.3 || p.z()<.20;};
+   auto low=lowWheelCorridor({a,{2,0,.1722},b},a,b,.1722,.02,ceiling);
+   assert(low.size()>=4);
+   assert((low[0]-low[1]).head<2>().norm()<1e-10);
+   assert((low.back()-low[low.size()-2]).head<2>().norm()<1e-10);
+   for(size_t i=1;i+1<low.size();++i)assert(std::abs(low[i].z()-.1722)<1e-10);
+   for(size_t i=1;i<low.size();++i)for(int k=0;k<=1000;++k)
+     assert(ceiling(low[i-1]+(low[i]-low[i-1])*(k/1000.),0.));
+ }
  auto far=[](const Eigen::Vector3d&p,double){return p.x()<1.;};
  auto near=[](const Eigen::Vector3d&p,double){return p.x()<.1;};
  assert(brakingMotionFree(Eigen::Vector3d::Zero(),0.,.5,0.,.5,0.,.5,far));

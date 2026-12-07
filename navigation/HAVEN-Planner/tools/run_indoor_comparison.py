@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse,datetime,hashlib,json,os,runpy,subprocess,tarfile,time
 CORE=Path(__file__).resolve().parents[3];R=CORE/'output/navigation_study_20261116_v3'
 def source_files():
- for root in [CORE/'navigation/haven_planner',CORE/'navigation/benchmarks']:
+ for root in [CORE/'navigation/HAVEN-Planner',CORE/'navigation/benchmarks']:
   for p,dirs,files in os.walk(root):
    dirs[:]=[d for d in dirs if d not in ['.workspaces','results','logs','assets','reference_results','__pycache__','.pytest_cache','plot_fonts']]
    for name in files:
@@ -25,7 +25,7 @@ def main():
  global R
  parser=argparse.ArgumentParser();parser.add_argument('--output-root',type=Path,default=R);args=parser.parse_args();R=args.output_root.resolve();R.mkdir(parents=True,exist_ok=True)
  frozen=digests();assert not (R/'progress.json').exists()
- manifest={'version':'indoor_repair_v3','previous_results':str(CORE/'output/navigation_study_20261116_v2'),'trace_compression':'gzip-lossless','created_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'source_sha256':frozen,'tasks':TASKS,'methods':METHODS,'scenario':'dual_crossing','beam_clearance':.60,'goal_height_tolerance':.008,'camera_fx_fy':170.,'record_period':.05,'search_budget':.1,'minimum_leg_height':.13,'search_heuristic':1.8,'robot_limits':dict(speed=.5,yaw=1.,acceleration=.5,braking=.5),'git_head':subprocess.check_output(['git','rev-parse','HEAD'],cwd=CORE,text=True).strip(),'run_script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+ manifest={'version':'indoor_repair_v3','previous_results':str(CORE/'output/navigation_study_20261116_v2'),'trace_compression':'gzip-lossless','created_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'source_sha256':frozen,'tasks':TASKS,'methods':METHODS,'scenario':'dual_crossing','beam_clearance':.60,'goal_height_tolerance':.008,'camera_fx_fy':170.,'record_period':.05,'search_budget':.1,'minimum_leg_height':.14,'search_heuristic':1.8,'robot_limits':dict(speed=.5,yaw=1.,acceleration=.5,braking=.5),'git_head':subprocess.check_output(['git','rev-parse','HEAD'],cwd=CORE,text=True).strip(),'run_script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
  (R/'manifest.json').write_text(json.dumps(manifest,indent=2))
  with tarfile.open(R/'source_snapshot.tar.gz','w:gz') as tf:
   for name in frozen:tf.add(CORE/name,arcname=name,recursive=False)
@@ -33,7 +33,7 @@ def main():
  for index,task in enumerate(TASKS):
   assert digests()==frozen,'Sources changed during study'
   prediction,timing,spatial=METHODS[task['method']];out=R/'indoor'/f"{task['method']}_v{task['speed']:.2f}_r{task['trial']}";assert not out.exists()
-  cmd=['/usr/bin/python3',str(CORE/'navigation/haven_planner/tools/validate_geometric_pipeline.py'),'--case','indoor_turn_height','--indoor-scenario','dual_crossing','--beam-clearance','.60','--goal-height-tolerance','.008','--record-period','.05','--compress-trace','--search-budget','.1','--minimum-leg-height','.13','--search-heuristic','1.8','--camera-focal','170','--static-prior','--height-spatial-tracking','--robot-speed','.5','--robot-yaw-rate','1','--robot-acceleration','.5','--robot-braking','.5','--prediction',prediction,'--timing-policy',timing,'--spatial-weight',str(spatial),'--frs-weight','2','--encounter-speed',str(task['speed']),'--coast-timeout','1','--duration','180','--domain','193','--output',str(out)]
+  cmd=['/usr/bin/python3',str(CORE/'navigation/HAVEN-Planner/tools/validate_geometric_pipeline.py'),'--case','indoor_turn_height','--indoor-scenario','dual_crossing','--beam-clearance','.60','--goal-height-tolerance','.008','--record-period','.05','--compress-trace','--search-budget','.1','--minimum-leg-height','.14','--search-heuristic','1.8','--camera-focal','170','--static-prior','--height-spatial-tracking','--robot-speed','.5','--robot-yaw-rate','1','--robot-acceleration','.5','--robot-braking','.5','--prediction',prediction,'--timing-policy',timing,'--spatial-weight',str(spatial),'--frs-weight','2','--encounter-speed',str(task['speed']),'--coast-timeout','1','--duration','180','--domain','193','--output',str(out)]
   log=R/f"run_{index+1:02d}.log";state['active']={**task,'index':index+1,'started_wall':time.time()};(R/'progress.json').write_text(json.dumps(state,indent=2));print('START',index+1,task,flush=True);begin=time.monotonic()
   with log.open('w') as f:done=subprocess.run(cmd,cwd=CORE,stdout=f,stderr=subprocess.STDOUT)
   p=out/'summary.json';s=json.load(open(p)) if p.exists() else {}

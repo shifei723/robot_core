@@ -176,3 +176,18 @@ TEST(TerminalStop, AuxiliaryPostureMustSettleBeforeCompletingButCannotReleaseCom
  EXPECT_TRUE(stop.step(3.51,.14,.01,0.,true).reached);
  EXPECT_TRUE(stop.step(4.,.3,.01,0.,false).reached);
 }
+
+TEST(HeightSafety, SurfaceBoundAvoidsWholeVoxelQuantizationButKeepsRealClearance) {
+  HeightSafety s;s.top=.328;s.margin=.05;
+  s.occupied={{0,0,.575}};
+  EXPECT_NEAR(s.maxBaseHeight({0,0,.1722},0),.172,1e-9);
+  s.ceiling_lower_bounds={.589922};
+  EXPECT_GT(s.maxBaseHeight({0,0,.1722},0),.1722);
+  EXPECT_NEAR(s.maxBaseHeight({0,0,.1722},0),.211922,1e-9);
+  s.ceiling_lower_bounds={.52}; // genuinely low surface must still block
+  EXPECT_LT(s.maxBaseHeight({0,0,.1722},0),.1722);
+  s.ceiling_lower_bounds={.7}; // malformed bound above its voxel is rejected
+  EXPECT_NEAR(s.maxBaseHeight({0,0,.1722},0),.172,1e-9);
+  s.ceiling_lower_bounds={std::numeric_limits<double>::quiet_NaN()};
+  EXPECT_NEAR(s.maxBaseHeight({0,0,.1722},0),.172,1e-9);
+}

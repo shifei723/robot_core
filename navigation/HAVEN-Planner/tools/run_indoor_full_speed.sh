@@ -17,11 +17,19 @@ if [[ -e "${TASK_OUTPUT}/summary.json" ]]; then
 fi
 set +u
 source /opt/ros/jazzy/setup.bash
-source "${TASK_CORE_ROOT}/install/ws_nav_frs/setup.bash"
+if [[ -n "${ROBOT_CORE_NAV_SETUP:-}" ]]; then
+ source "$ROBOT_CORE_NAV_SETUP"
+elif [[ -f "${TASK_CORE_ROOT}/install/sensor_navigation/local_setup.bash" ]]; then
+ source "${TASK_CORE_ROOT}/install/sensor_navigation/local_setup.bash"
+elif [[ -f "${TASK_CORE_ROOT}/install/ws_nav/local_setup.bash" ]]; then
+ source "${TASK_CORE_ROOT}/install/ws_nav/local_setup.bash"
+else
+ source "${TASK_CORE_ROOT}/install/ws_nav_frs/setup.bash"
+fi
 set -u
-exec /usr/bin/python3 "${TASK_CORE_ROOT}/navigation/haven_planner/tools/validate_geometric_pipeline.py" \
+exec /usr/bin/python3 "${TASK_CORE_ROOT}/navigation/HAVEN-Planner/tools/validate_geometric_pipeline.py" \
   --case indoor_turn_height --indoor-scenario dual_crossing --beam-clearance .60 \
-  --minimum-leg-height .13 --goal-height-tolerance .008 --search-budget .1 --search-heuristic 1.8 \
+  --minimum-leg-height .14 --goal-height-tolerance .008 --search-budget .1 --search-heuristic 1.8 \
   --camera-focal 170 --record-period .05 --compress-trace --static-prior --timing-policy "${TASK_TIMING}" \
   --prediction "${TASK_PREDICTION}" --spatial-weight "${TASK_SPATIAL}" \
   --encounter-speed "${TASK_OBSTACLE_SPEED}" --coast-timeout 1 --duration 180 \

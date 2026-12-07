@@ -67,6 +67,9 @@ TEST(StaticPriorGrid, AnchoredHeightLatticeRetainsNarrowLowPassage) {
   for(const auto& p:points){*ix=p.x();*iy=p.y();*iz=p.z();++ix;++iy;++iz;}
   pub->publish(msg);
   for(int i=0;i<25;++i){rclcpp::spin_some(node);std::this_thread::sleep_for(std::chrono::milliseconds(10));}
+  // Unsupported volumetric occupancy retains the original full-cell bound,
+  // including the cell that also contains a more precise prior surface.
+  for(const auto& p:points)map->setOccupancy(p.cast<double>(),1);
   EXPECT_NEAR(map->queryCeilingHeight({0,0,.28},0),.55,1e-6);
   AStar search;search.initGridMap(map,{60,60,16});
   // Midpoint-origin layers are .2822,.2322,.1822,.1322: none lie in

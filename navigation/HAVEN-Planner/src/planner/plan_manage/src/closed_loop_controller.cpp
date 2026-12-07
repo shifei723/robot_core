@@ -24,6 +24,7 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include "plan_manage/height_safety.hpp"
+#include "plan_manage/height_cloud.hpp"
 #include "plan_manage/heading_tracker.hpp"
 #include "plan_manage/spatial_tracker.hpp"
 #include "plan_manage/static_motion_safety.hpp"
@@ -250,13 +251,9 @@ public:
       map_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>("grid_map/occupancy",
           rclcpp::SensorDataQoS(), [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
             if (msg->header.frame_id != "world") return;
-            std::vector<Eigen::Vector3d> occupied;
-            try {
-              sensor_msgs::PointCloud2ConstIterator<float> x(*msg,"x"), y(*msg,"y"), z(*msg,"z");
-              for (;x!=x.end();++x,++y,++z)
-                if (std::isfinite(*x)&&std::isfinite(*y)&&std::isfinite(*z))
-                  occupied.emplace_back(*x,*y,*z);
-            } catch (const std::runtime_error &) { return; }
+            std::vector<Eigen::Vector3d> occupied;std::vector<double> lower;
+            if(!readHeightCloud(*msg,occupied,lower))return;
+            safety_.ceiling_lower_bounds=std::move(lower);
             safety_.occupied=std::move(occupied); map_time_=now(); have_map_=true;
           });
       cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>("cloud",
@@ -279,17 +276,12 @@ public:
                 msg->header.frame_id.c_str(),odom_frame_.c_str());return;
           }
           if(msg->data.empty()) {
-            static_safety_.occupied.clear();static_map_time_=now().seconds();return;
+            static_safety_.occupied.clear();static_safety_.ceiling_lower_bounds.clear();static_map_time_=now().seconds();return;
           }
-          std::vector<Eigen::Vector3d> occupied;
+          std::vector<Eigen::Vector3d> occupied;std::vector<double> lower;
           const double roi=std::max(2.,max_vx_*max_vx_/(2.*get_parameter("static_acceleration_limit").as_double())+1.);
-          try {
-            sensor_msgs::PointCloud2ConstIterator<float> x(*msg,"x"),y(*msg,"y"),z(*msg,"z");
-            for(;x!=x.end();++x,++y,++z)
-              if(std::isfinite(*x)&&std::isfinite(*y)&&std::isfinite(*z) &&
-                 std::abs(*x-odom_pos_.x())<roi && std::abs(*y-odom_pos_.y())<roi)
-                occupied.emplace_back(*x,*y,*z);
-          }catch(const std::runtime_error&){return;}
+          if(!readHeightCloud(*msg,occupied,lower,&odom_pos_,roi))return;
+          static_safety_.ceiling_lower_bounds=std::move(lower);
           static_safety_.occupied=std::move(occupied);static_map_time_=now().seconds();
         });
     }

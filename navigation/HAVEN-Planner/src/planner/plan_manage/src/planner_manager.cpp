@@ -662,11 +662,8 @@ namespace haven_planner
       // narrow ceiling corner. Descend at the current pose, traverse low, then
       // restore at the goal. All segments and the final curve are checked.
       const double low=node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_;
-      std::vector<Eigen::Vector3d> fallback{start,Eigen::Vector3d(start.x(),start.y(),low)};
-      for(const auto& p:raw_path) fallback.emplace_back(p.x(),p.y(),low);
-      fallback.emplace_back(goal.x(),goal.y(),low);fallback.push_back(goal);
       auto free=[this](const Eigen::Vector3d& p,double yaw){return !trajectoryCollision(p,yaw);};
-      fallback=shortcutWheelPath(fallback,grid_map_->getResolution()*.4,free);
+      auto fallback=lowWheelCorridor(raw_path,start,goal,low,grid_map_->getResolution()*.4,free);
       // Adjacent raw segments also need certification; a failed shortcut does
       // not mean its minimum-height fallback is traversable.
       for(size_t i=1;i<fallback.size();++i) {

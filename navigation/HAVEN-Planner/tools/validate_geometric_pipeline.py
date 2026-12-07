@@ -55,8 +55,8 @@ def main():
         parser.error('record period must be finite and nonnegative')
     for value in [args.beam_clearance,args.goal_height_tolerance,args.search_budget]:
         if value is not None and (not math.isfinite(value) or value<=0):parser.error('invalid height experiment setting')
-    if args.minimum_leg_height is not None and not (.13<=args.minimum_leg_height<.25):
-        parser.error('minimum leg height must lie in [0.13,0.25) m')
+    if args.minimum_leg_height is not None and not (.14<=args.minimum_leg_height<.25):
+        parser.error('minimum leg height must lie in [0.14,0.25) m')
     if args.search_heuristic is not None and (not math.isfinite(args.search_heuristic) or args.search_heuristic<1):
         parser.error('search heuristic must be finite and >=1')
     # Preserve the previous default: planner .3, tracker .5 m/s^2.
@@ -130,6 +130,7 @@ def main():
       'depth':node.create_publisher(Image,'/sim/depth',qos_profile_sensor_data),
       'info':node.create_publisher(CameraInfo,'/sim/camera_info',qos_profile_sensor_data),
       'odom':node.create_publisher(Odometry,'/sim/odom',qos_profile_sensor_data),
+      'leg_height':node.create_publisher(Float32,'/robot/leg_height',10),
       'goal':node.create_publisher(PoseStamped,'/move_base_simple/goal',10)}
     def elapsed():return 0. if start is None else time.monotonic()-start
     def on_cmd(m):
@@ -352,6 +353,7 @@ def main():
             odom.twist.twist.linear.x=float(speed*math.cos(state[2]))
             odom.twist.twist.linear.y=float(speed*math.sin(state[2]))
             odom.twist.twist.angular.z=float(yawrate)
+            pubs['leg_height'].publish(Float32(data=float(base_z-.0322)))
             pubs['odom'].publish(odom)
             if t>=next_frame:
                 next_frame=t+.075

@@ -218,8 +218,8 @@ public:
                             double radius = -1.0, double offset = -1.0);
   // Only within one non-reentrant callback of the single-threaded planner.
   // Map data are immutable during this scope; no cache survives a planning call.
-  void beginClearanceBatch() { clearance_columns_.clear();clearance_batch_=true; }
-  void endClearanceBatch() { clearance_batch_=false;clearance_columns_.clear(); }
+  void beginClearanceBatch() { if(clearance_batch_++==0)clearance_columns_.clear(); }
+  void endClearanceBatch() { if(clearance_batch_>0 && --clearance_batch_==0)clearance_columns_.clear(); }
   // Diagnostic of the exact static-prior branch used by inflated fallback.
   double queryInflatedPriorCeiling(const Eigen::Vector3d& pos,double yaw) {
     const Eigen::Vector3d d(mp_.double_cylinder_offset_*std::cos(yaw),
@@ -227,6 +227,9 @@ public:
     return std::min(priorCeiling(pos+d,mp_.double_cylinder_radius_),
                     priorCeiling(pos-d,mp_.double_cylinder_radius_));
   }
+  // Conservative measured surface bound; voxel-only occupancy keeps its full extent.
+  int refinedInflateOccupancy(const Eigen::Vector3i& id,double base_z);
+  double voxelCeilingLower(const Eigen::Vector3i& id);
   void setGroundZ(double z_ground);
   double getGroundZ() const { return mp_.ground_height_; }
 
@@ -259,7 +262,11 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
-  bool clearance_batch_{false};
+  bool subvoxel_ceiling_{true};
+  double ceiling_surface_margin_{.01};
+  std::vector<float> surface_min_z_;
+  std::unordered_map<Eigen::Vector3i,double,matrix_hash<Eigen::Vector3i>> prior_surface_min_z_;
+  int clearance_batch_{0};
   std::unordered_map<int,std::pair<double,double>> clearance_columns_;
   std::map<double,std::vector<Eigen::Vector2d>> circular_stencils_;
   double height_reference_tolerance_{.003};
@@ -430,6 +437,7 @@ inline void GridMap::setOccupied(Eigen::Vector3d pos) {
   Eigen::Vector3i id;
   posToIndex(pos, id);
 
+  surface_min_z_[toAddress(id)]=std::numeric_limits<float>::infinity();
   applyOccupancyUpdate(id, mp_.clamp_max_log_);
 }
 
@@ -444,6 +452,7 @@ inline void GridMap::setOccupancy(Eigen::Vector3d pos, double occ) {
   Eigen::Vector3i id;
   posToIndex(pos, id);
 
+  surface_min_z_[toAddress(id)]=std::numeric_limits<float>::infinity();
   applyOccupancyUpdate(id, occ > 0.5 ? mp_.clamp_max_log_ : mp_.clamp_min_log_);
 }
 
@@ -475,7 +484,9 @@ inline int GridMap::getInflateOccupancyFromBuffer(Eigen::Vector3d pos, const std
 
   const double ceiling=priorCeiling(pos,mp_.double_cylinder_radius_);
   if(std::isfinite(ceiling) && pos.z()+mp_.body_top_offset_+mp_.ceiling_margin_>ceiling) return 1;
-  return int(buffer[toAddress(id)]);
+  const int value=int(buffer[toAddress(id)]);
+  if(value!=1 || !subvoxel_ceiling_)return value;
+  return refinedInflateOccupancy(id,pos.z());
 }
 
 /**
@@ -503,9 +514,12 @@ inline int GridMap::getInflateOccupancyAdaptive(const Eigen::Vector3d& pos, doub
 
   bool verified = false;
   const double z_ceil = queryCeilingHeight(pos, yaw, &verified);
-  if ((verified || mp_.allow_unverified_ceiling_clearance_) && std::isfinite(z_ceil)) {
-    const double max_base_z = z_ceil - mp_.body_top_offset_ - mp_.ceiling_margin_;
-    return checked_pos.z() <= max_base_z ? 0 : 1;
+  if (std::isfinite(z_ceil)) {
+    // An observed hit bounds height even if other columns remain unknown.
+    // Keep the conservative unknown fallback as an ADDITIONAL check.
+    const double max_base_z=z_ceil-mp_.body_top_offset_-mp_.ceiling_margin_;
+    if(checked_pos.z()>max_base_z)return 1;
+    if(verified || mp_.allow_unverified_ceiling_clearance_)return 0;
   }
 
   return getInflateOccupancy(checked_pos, yaw);
