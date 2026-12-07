@@ -44,8 +44,9 @@ class Scene:
                 axes=[i for i in range(3) if i!=axis];u=np.zeros(3);v=np.zeros(3)
                 u[axes[0]]=hi[axes[0]]-lo[axes[0]];v[axes[1]]=hi[axes[1]]-lo[axes[1]]
                 self.add(p,u,v,seed+axis*2+side)
-    def render(self,position,yaw,right=False):
+    def render(self,position,yaw,right=False,rotation=None):
         c,s=np.cos(yaw),np.sin(yaw);r=np.array([[c,-s,0],[s,c,0],[0,0,1.]])
+        if rotation is not None:r=np.asarray(rotation).reshape(3,3)
         center=position+r@(RIGHT if right else LEFT);rays=self.rays@(r@R_BC).T
         depth=np.full(WIDTH*HEIGHT,8.,np.float64);rgb=np.full((WIDTH*HEIGHT,3),220,np.uint8)
         for plane in self.planes:

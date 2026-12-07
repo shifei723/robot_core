@@ -104,3 +104,56 @@ python3 experiments/sensor_navigation/extract_sensor_frames.py \
 - 27 项 C++ 断言用例通过（地面、射线、观测自由、静态底图、高度安全）；2 项 Python 测试通过（双目视差与深度一致性、未知区域保守重采样）。
 
 **部署边界：**这是本机运行并验证的代码；没有自动替换 RDK 的启动链路或部署参数。传感器时延、真实深度噪声、实机平衡和动态行人 FRS 需要独立后续验证。
+
+## MuJoCo 接触动力学执行端
+
+`EXECUTION_MODEL=dynamics` 用自由基座、双轮接触、五连杆闭链和 VMC 低层控制替代运动学积分。导航只下发速度/偏航角速度/腿高，控制器用 IMU 姿态、角速度及轮/髋编码器驱动轮力矩和髋位置伺服。运行中不写基座 qpos/qvel，不施加平面焊接约束，不将速度指令直接积分为位置。双目图像的机身位置和完整姿态、比力与角速度都随动力学结果变化；定位端仍只读模拟传感器。相机图像由同场景光线投射生成，尚未模拟机身自遮挡、IR 投射与立体匹配误差。
+
+模型资产取自现有 `../slash_robot_control/assets/mjcf/slash.xml`；控制器快照存于本目录 `dynamics/`，没有启动原工程的 GUI/雷达/旧导航。每次运行冻结引用的 CAD 资产并保存哈希。物理仿真假设：髋输出力矩限幅 ±12 N·m、轮输出 ±5 N·m，轮地摩擦 1.0；这些不是已辨识的实机参数。低层升降速率限制为 0.08 m/s。动力学测试使用 0.15 m 导航指令下限，为伺服柔顺偏差留余量，未降低 0.14 m 机械约束。
+
+```bash
+# 需要存在旁侧 slash_robot_control 模型目录，或显式设置 SLASH_ROBOT_REFERENCE。
+EXECUTION_MODEL=dynamics bash experiments/sensor_navigation/run.sh build
+EXECUTION_MODEL=dynamics bash experiments/sensor_navigation/run.sh all output/my_contact_navigation
+```
+
+独立底层测试（MuJoCo Python 环境，不依赖 ROS）：
+
+```bash
+python3 experiments/sensor_navigation/dynamics/verify.py \
+  --reference ../slash_robot_control --output output/contact_control_check
+MUJOCO_GL=egl python3 experiments/sensor_navigation/dynamics/render.py output/contact_control_check
+```
+
+测试覆盖稳态、10 N × 0.1 s 推扰、行驶时 0.32→0.15 m 降身和恢复、转向。初步 34 s 测试最大俯仰 6.37°，最大横滚 0.009°，FK 腿高约 0.148–0.318 m，髋峰值约 3.84 N·m。以上是该模型和参数下的运行结果，不代表实机抗扰上限。`simulation/physics_states.npz` 仅保存离线回放状态；`dynamics/render.py` 只在出图时读取，不参与定位与导航。
+
+
+动力学模式默认使用 `SIM_RATE=.5`（仿真时间与墙钟时间之比）为感知处理留余量，速度单位仍是仿真 m/s，不是把导航速度减半。默认仍是已验证的 `STOP_POLICY=supervised`。实验性 `STOP_POLICY=native` 要求实际控制器发布 `GOAL_REACHED`、零速度指令，且估计地图平面目标距离 < 0.25 m；不会调用仿真 `stop` 模式。`STOP_POLICY=supervised` 保留旧监督到达协议以便对照，不能作为原生停车证据。两者都通过离线真实终点和实际接触情况评价。
+
+本轮已保留的完整运行包括：初始时间跟踪冻结失败 `navigation/`、空间推进修正后的通行 `navigation_spatial/`、以及原生停车补测 `navigation_native_stop/`（地图定位跳变后 A* 超时，失败）。这些不是同一初值下充分重复的性能对比，不将成功的一次替代失败记录。独立不驱动电机的负对照中，模型倒至约 90°，说明模型没有被焊接或外部姿态保持约束固定。
+
+重现本次已记录地图与原生导航的分阶段协议：
+
+```bash
+EXECUTION_MODEL=dynamics SIM_RATE=.8 bash experiments/sensor_navigation/run.sh mapping output/contact_stages
+EXECUTION_MODEL=dynamics SIM_RATE=.5 STOP_POLICY=native \
+ MAPPING_DIR=output/contact_stages/mapping \
+ bash experiments/sensor_navigation/run.sh navigation output/contact_check
+```
+
+
+### 动力学验证汇总（与前面的运动学结果分开）
+
+结果根目录：`output/dynamics_navigation_20261207/`。
+
+| 运行 | 平衡与接触 | 导航与终点 |
+|---|---|---|
+| `control_with_states`，34 s 底层验证 | 最大俯仰 6.37°，髋峰值 3.84 N·m | 独立速度、升降、转向与推扰测试 |
+| `navigation`，旧推进条件 | 没有倒地 | 跟踪冻结，失败 |
+| `navigation_spatial`，修正空间推进 | 最大俯仰 9.73°，无非轮环境接触 | 监督到达约 18.48 s，物理终点误差 0.142 m，通过 |
+| `navigation_native_stop`，原生停车补测 | 没有倒地、无非轮接触 | 地图定位跳变后 A* 超时，失败 |
+| `navigation_native_rate05`，0.5 倍率原生停车 | 最大俯仰 7.74°，无非轮接触 | 完成横梁通行，但最终误差 0.296 m > 0.25 m，且短暂 GOAL_REACHED 后恢复转向，失败 |
+
+因此本轮可以支持“该动力学模型中能够平衡执行变高度导航”，不能声称“原生终点停车已稳定通过”。原生停车仍需到达保持、底层制动与估计地图一致性的后续适配；不通过放宽终点误差阈值解决。导航指令最高 0.30 m/s，但实际速度峰值约 0.49 m/s，反映低层速度环仍有超调，不能把指令限速当作物理速度上界。完整成功组视觉离地高度 RMSE 约 0.0117 m，最低 FK 腿高约 0.180 m，终点恢复至约 0.315 m。
+
+`navigation_spatial/simulation/contact_dynamics.gif` 展示真实物理状态离线回放，墙壁仅在显示时隐藏、横梁透明；物理接触与建图使用完整几何。`navigation_spatial/report/` 保存相机/地图过程图与时序；底层独立响应见 `control_with_states/balance_response.png/.pdf`。所有失败组保留日志、原始传感器录包、独立评价，不能只汇报成功率为 100%。

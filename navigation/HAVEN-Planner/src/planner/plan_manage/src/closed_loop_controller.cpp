@@ -381,11 +381,11 @@ private:
     traj_.push_back(traj_[1].getDerivative());
     traj_duration_ = traj_[0].getTimeSum();
     const bool was_spatial=spatial_active_;
-    spatial_active_=((get_parameter("static_spatial_tracking").as_bool() &&
-        !height_safety_enabled_ && dynamic_mode_=="off" && std::abs(max_vy_)<1e-6) ||
-        (get_parameter("frs_spatial_tracking").as_bool() && dynamic_mode_!="off")) &&
-        (points.row(2).maxCoeff()-points.row(2).minCoeff()<.005 ||
-         (height_safety_enabled_ && get_parameter("height_spatial_tracking").as_bool()));
+    spatial_active_=useSpatialTrajectoryTracking(
+        get_parameter("static_spatial_tracking").as_bool(),
+        get_parameter("frs_spatial_tracking").as_bool(),height_safety_enabled_,
+        get_parameter("height_spatial_tracking").as_bool(),dynamic_mode_!="off",max_vy_,
+        points.row(2).maxCoeff()-points.row(2).minCoeff());
     if(spatial_active_) {
       if(!was_spatial) spatial_tracker_.v=std::clamp(measured_forward_speed_,0.,max_vx_);
       std::vector<SpatialSample> points;

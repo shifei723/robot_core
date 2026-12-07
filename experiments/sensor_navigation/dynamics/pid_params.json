@@ -1,0 +1,20 @@
+{
+  "speed_kp": 3.5,
+  "speed_ki": 1.5,
+  "speed_kd": 0.0,
+  "speed_p_lpf": 0.4,
+  "speed_limit": 3.0,
+  "speed_i_limit": 1.3,
+  "balance_kp": 1.5,
+  "balance_kd": 0.31,
+  "balance_limit": 10.0,
+  "pitch_lever_gain": 0.08,
+  "yaw_kp": 1.76,
+  "yaw_ki": 2.5,
+  "yaw_kd": 0.0,
+  "yaw_i_limit": 2.0,
+  "yaw_limit": 5.0,
+  "body_mass": 3.0,
+  "gravity": 9.8,
+  "pitch_comp": 81.89
+}

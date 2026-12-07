@@ -69,7 +69,7 @@ class Processes:
 def main():
  signal.signal(signal.SIGTERM,lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
  ap=argparse.ArgumentParser();ap.add_argument('--output',type=Path,required=True);ap.add_argument('--phase',choices=['mapping','localization'],default='mapping')
- ap.add_argument('--duration',type=float,default=64.);ap.add_argument('--beam-clearance',type=float);ap.add_argument('--nominal-leg-height',type=float);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--database',type=Path);ap.add_argument('--navigate',action='store_true');ap.add_argument('--goal',type=Path);ap.add_argument('--record',action='store_true');a=ap.parse_args();a.output=a.output.resolve();a.output.mkdir(exist_ok=False,parents=True)
+ ap.add_argument('--stop-policy',choices=['supervised','native'],default='supervised');ap.add_argument('--execution-model',choices=['kinematic','dynamics'],default='kinematic');ap.add_argument('--duration',type=float,default=64.);ap.add_argument('--beam-clearance',type=float);ap.add_argument('--nominal-leg-height',type=float);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--database',type=Path);ap.add_argument('--navigate',action='store_true');ap.add_argument('--goal',type=Path);ap.add_argument('--record',action='store_true');a=ap.parse_args();a.output=a.output.resolve();a.output.mkdir(exist_ok=False,parents=True)
  cfg=a.output/'config';generate(cfg);database=a.output/'map.db'
  if a.beam_clearance is None:
   old_manifest=a.database.parent/'world_manifest.json' if a.database else None
@@ -77,7 +77,7 @@ def main():
  if a.nominal_leg_height is None:
   old_manifest=a.database.parent/'world_manifest.json' if a.database else None
   a.nominal_leg_height=json.loads(old_manifest.read_text()).get('nominal_leg_height',.25) if old_manifest and old_manifest.exists() else .25
- (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
+ (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'execution_model':a.execution_model,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
  if a.phase=='localization' and a.database:
   shutil.copy2(a.database.resolve(),database)
  if a.phase=='localization' and not database.exists():raise RuntimeError('saved mapping database required')
@@ -99,13 +99,13 @@ def main():
   mode_pub=node.create_publisher(String,'/sim/mode',10);goal_pub=node.create_publisher(PoseStamped,'/goal_pose',10)
   navigation_started=None;goal_sent=None;arrived=None;aborted=None;motion_seen=False
   time.sleep(3)
-  sim=procs.start('simulator',['python3',str(HERE/'simulator.py'),'--phase',a.phase,'--output',str(a.output/'simulation'),'--duration',str(a.duration),'--rate',str(a.rate),'--beam-clearance',str(a.beam_clearance),'--nominal-leg-height',str(a.nominal_leg_height)])
+  sim=procs.start('simulator',['python3',str(HERE/('simulator_dynamics.py' if a.execution_model=='dynamics' else 'simulator.py')),'--phase',a.phase,'--output',str(a.output/'simulation'),'--duration',str(a.duration),'--rate',str(a.rate),'--beam-clearance',str(a.beam_clearance),'--nominal-leg-height',str(a.nominal_leg_height)])
   deadline=time.monotonic()+a.duration/max(.1,a.rate)*3+60
   while sim.poll() is None and time.monotonic()<deadline:
    rclpy.spin_once(node,timeout_sec=.02)
    current=node.get_clock().now().nanoseconds*1e-9
    if a.navigate and ev.map_matches and current>8. and navigation_started is None and goal is not None:
-    start_navigation(procs,cfg,ev.last.get('observed_ground_z',0.),a.nominal_leg_height);navigation_started=current
+    start_navigation(procs,cfg,ev.last.get('observed_ground_z',0.),a.nominal_leg_height,.15 if a.execution_model=='dynamics' else .14);navigation_started=current
     mode_pub.publish(String(data='navigate'))
     print('RELOCALIZED; navigation started at',current,flush=True)
    if navigation_started is not None and goal_sent is None and current-navigation_started>3.:
@@ -117,7 +117,10 @@ def main():
      aborted='No motion command within 20 seconds of goal';os.killpg(sim.pid,signal.SIGINT);break
    if goal_sent and ev.rows and 'map_pose' in ev.rows[-1]:
     distance=float(np.linalg.norm(np.array(ev.rows[-1]['map_pose'][:2])-goal['pose'][:2]))
-    if distance<.18 and arrived is None:arrived=current;mode_pub.publish(String(data='stop'))
+    native_stopped=ev.last.get('control_state')=='GOAL_REACHED' and abs(ev.last.get('cmd_vx',1.))<.01 and abs(ev.last.get('cmd_wz',1.))<.01
+    if distance<(.25 if a.stop_policy=='native' else .18) and arrived is None and (a.stop_policy!='native' or native_stopped):
+     arrived=current
+     if a.stop_policy=='supervised':mode_pub.publish(String(data='stop'))
     if arrived and current-arrived>4.:
      os.killpg(sim.pid,signal.SIGINT);break
    failed=[n for n,p,_ in procs.owned if n not in ['simulator','bag'] and p.poll() is not None]
@@ -128,7 +131,7 @@ def main():
   if bad:raise RuntimeError('ground truth subscription violation: '+str(bad))
   np.savez_compressed(a.output/'measured_map_snapshots.npz',**{k.strip('/').replace('/','_'):v for k,v in ev.snapshots.items()})
   (a.output/'graph_subscriptions.json').write_text(json.dumps(graph,indent=2));(a.output/'observations.json').write_text(json.dumps(ev.rows));(a.output/'map_matches.json').write_text(json.dumps(ev.map_matches,indent=2))
-  report=dict(phase=a.phase,navigation_started=navigation_started,goal_sent=goal_sent,estimated_arrival=arrived,aborted=aborted,counts=ev.counts,last=ev.last,pose_rows=len(ev.rows),map_matches=len(ev.map_matches),truth_subscribers=bad,completed=False)
+  report=dict(phase=a.phase,execution_model=a.execution_model,stop_policy=a.stop_policy,navigation_started=navigation_started,goal_sent=goal_sent,estimated_arrival=arrived,aborted=aborted,counts=ev.counts,last=ev.last,pose_rows=len(ev.rows),map_matches=len(ev.map_matches),truth_subscribers=bad,completed=False)
   if a.phase=='mapping':
    goal_rows=[r for r in ev.rows if 24.<r['t']<26. and 'map_pose' in r]
    if goal_rows:(a.output/'recorded_goal.json').write_text(json.dumps(dict(frame='map',pose=goal_rows[-1]['map_pose'],source='estimated map-to-base TF at survey far endpoint',source_stamp=goal_rows[-1]['t']),indent=2))

@@ -72,3 +72,12 @@ TEST(WheelHeightEnvelope, CurrentFkReferenceKeepsLoweringExecutableAfterVioDrift
  EXPECT_LT(physical_minimum,.18)<<"current physical minimum fits the measured .18 m cap";
  EXPECT_TRUE(haven_planner::wheelHeightWithinEnvelope(physical_minimum,current_ground,.1722,.3922,.34,.03,.55,.003));
 }
+
+TEST(HeightTrackingMode, HeightSafetyWithStaticSceneUsesSpatialProgress) {
+ EXPECT_TRUE(useSpatialTrajectoryTracking(true,true,true,true,false,0.,.18));
+ EXPECT_FALSE(useSpatialTrajectoryTracking(true,true,true,false,false,0.,.18));
+ EXPECT_FALSE(useSpatialTrajectoryTracking(true,true,true,true,false,.2,.18));
+ EXPECT_TRUE(useSpatialTrajectoryTracking(true,true,false,false,false,0.,0.));
+ EXPECT_FALSE(useSpatialTrajectoryTracking(true,true,false,false,false,0.,.18));
+ EXPECT_TRUE(useSpatialTrajectoryTracking(false,true,false,false,true,0.,0.));
+}

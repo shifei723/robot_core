@@ -18,3 +18,13 @@ inline bool wheelHeightWithinEnvelope(double z,double ground,double minimum,doub
          (!std::isfinite(ceiling)||std::max(z,ground+minimum)+top+margin<=ceiling+1e-6);
 }
 }
+
+// Height-aware differential-drive trajectories need spatial progress even with
+// dynamic prediction off; otherwise a small physical tracking lag freezes time.
+inline bool useSpatialTrajectoryTracking(bool static_enabled,bool frs_enabled,
+    bool height_enabled,bool height_spatial,bool dynamic_enabled,double max_vy,double z_range) {
+  const bool height_mode=height_enabled && height_spatial && std::abs(max_vy)<1e-6;
+  const bool planar_mode=(static_enabled && !height_enabled && !dynamic_enabled && std::abs(max_vy)<1e-6) ||
+                         (frs_enabled && dynamic_enabled);
+  return (height_mode || planar_mode) && (z_range<.005 || height_mode);
+}

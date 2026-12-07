@@ -1,0 +1,4 @@
+FROM robot-core-sensor-navigation:jazzy
+USER root
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pip libegl1 && python3 -m pip install --no-cache-dir --target /opt/mujoco-python 'mujoco==3.3.7' 'numpy<2' && rm -rf /var/lib/apt/lists/*
+ENV PYTHONPATH=/opt/mujoco-python

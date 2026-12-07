@@ -32,11 +32,21 @@ def main():
   minimum_physical_leg_height_m=float(np.min(truth['leg_height'])),maximum_physical_leg_height_m=float(np.max(truth['leg_height'])),
   visual_height_rmse_m=float(np.sqrt(np.mean((measured_h[finite]-h_true[finite])**2))) if np.any(finite) else None,
   bspline_messages=n.get('counts',{}).get('bsplines'),original_database_unchanged=main_map==m.get('database_sha256'),localization_database_unchanged=main_map==local_map,
+  final_control_state=n.get('last',{}).get('control_state'),final_planner_state=n.get('last',{}).get('planner_state'),
+  final_physical_forward_speed_mps=float(truth['vx'][-1]),final_physical_yaw_rate_radps=float(truth['wz'][-1]),
   truth_subscribers=n.get('truth_subscribers'),goal_source='estimated mapping TF; physical correspondence evaluated offline at recorded timestamp',
-  stop_policy='test supervisor stops planar simulation at estimated map XY distance < 0.18 m; native controller final-stop behavior not evaluated',
-  simulation_model='kinematic execution with geometric contact guards; not a balance/contact-dynamics benchmark',ground_truth_used_by_control=bool(n.get('truth_subscribers')),
+  stop_policy=('native controller GOAL_REACHED, zero commands and estimated map XY distance < 0.25 m' if n.get('stop_policy')=='native' else 'test supervisor stops planar simulation at estimated map XY distance < 0.18 m; native controller final-stop behavior not evaluated'),
+  simulation_model=json.loads((a.navigation/'simulation/simulator_summary.json').read_text()).get('model','unknown'),ground_truth_used_by_control=bool(n.get('truth_subscribers')),
   world_manifest=json.loads((a.mapping/'world_manifest.json').read_text()))
+ if 'pitch'in truth.dtype.names:
+  stats['maximum_abs_pitch_deg']=float(np.rad2deg(np.max(np.abs(truth['pitch']))))
+  stats['maximum_abs_roll_deg']=float(np.rad2deg(np.max(np.abs(truth['roll']))))
+  stats['maximum_hip_actuator_force_Nm']=float(np.max(truth['hip_peak']))
+  stats['maximum_actual_forward_speed_mps']=float(np.max(truth['vx']))
+  stats['maximum_commanded_forward_speed_mps']=float(np.max(truth['cmd_vx']))
+  stats['minimum_commanded_leg_height_m']=float(np.min(truth['cmd_h']))
  stats['passed']=bool(n.get('completed') and final_error<=tolerance and contacts==0 and stats['height_contact_samples']==0 and stats['minimum_physical_leg_height_m']>=.14-1e-6 and stats['original_database_unchanged'] and stats['localization_database_unchanged'] and not stats['truth_subscribers'] and stats['localization_matches'] and np.ptp(truth['leg_height'])>.02)
+ if n.get('stop_policy')=='native':stats['passed']=bool(stats['passed'] and stats['final_control_state']=='GOAL_REACHED' and abs(n.get('last',{}).get('cmd_vx',1))<.01 and abs(n.get('last',{}).get('cmd_wz',1))<.01 and abs(stats['final_physical_forward_speed_mps'])<.03 and abs(stats['final_physical_yaw_rate_radps'])<.05)
  (out/'evaluation.json').write_text(json.dumps(stats,ensure_ascii=False,indent=2)+'\n');print(json.dumps(stats,ensure_ascii=False,indent=2))
  # Register installed fonts explicitly; Matplotlib's cache may predate font installation.
  for file in font_manager.findSystemFonts():
