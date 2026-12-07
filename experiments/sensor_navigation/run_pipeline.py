@@ -74,7 +74,7 @@ class Processes:
   self.owned.clear()
 def main():
  signal.signal(signal.SIGTERM,lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
- ap=argparse.ArgumentParser();ap.add_argument('--output',type=Path,required=True);ap.add_argument('--phase',choices=['mapping','localization'],default='mapping')
+ ap=argparse.ArgumentParser();ap.add_argument('--height-policy',choices=['adaptive','fixed_nominal','fixed_low'],default='adaptive');ap.add_argument('--fixed-leg-height',type=float,default=.18);ap.add_argument('--fixed-height-band',type=float,default=.015);ap.add_argument('--output',type=Path,required=True);ap.add_argument('--phase',choices=['mapping','localization'],default='mapping')
  ap.add_argument('--scene-style',choices=['legacy','indoor']);ap.add_argument('--stop-policy',choices=['supervised','native'],default='supervised');ap.add_argument('--execution-model',choices=['kinematic','dynamics'],default='kinematic');ap.add_argument('--duration',type=float,default=64.);ap.add_argument('--beam-clearance',type=float);ap.add_argument('--nominal-leg-height',type=float);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--database',type=Path);ap.add_argument('--navigate',action='store_true');ap.add_argument('--goal',type=Path);ap.add_argument('--record',action='store_true');a=ap.parse_args();a.output=a.output.resolve();a.output.mkdir(exist_ok=False,parents=True)
  cfg=a.output/'config';generate(cfg);database=a.output/'map.db'
  if a.beam_clearance is None:
@@ -86,7 +86,7 @@ def main():
  if a.scene_style is None:
   visual_manifest=a.database.parent/'world_manifest.json' if a.database else None
   a.scene_style=json.loads(visual_manifest.read_text()).get('scene_style','legacy') if visual_manifest and visual_manifest.exists() else 'indoor'
- (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'execution_model':a.execution_model,'scene_style':a.scene_style,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
+ (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'execution_model':a.execution_model,'scene_style':a.scene_style,'height_policy':a.height_policy,'fixed_leg_height':a.fixed_leg_height,'fixed_height_band':a.fixed_height_band,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
  if a.phase=='localization' and a.database:
   shutil.copy2(a.database.resolve(),database)
  if a.phase=='localization' and not database.exists():raise RuntimeError('saved mapping database required')
@@ -106,15 +106,18 @@ def main():
    procs.start('free_export',['ros2','run','sensor_navigation_map_evidence','map_free_voxels','--ros-args','-p','use_sim_time:=true'])
    procs.start('map_bridge',['python3',str(HERE/'map_bridge.py'),'--ros-args','-p','use_sim_time:=true'])
   mode_pub=node.create_publisher(String,'/sim/mode',10);goal_pub=node.create_publisher(PoseStamped,'/goal_pose',10)
-  navigation_started=None;goal_sent=None;arrived=None;aborted=None;motion_seen=False
+  navigation_started=None;goal_sent=None;arrived=None;aborted=None;motion_seen=False;last_live=-1.
   time.sleep(3)
   sim=procs.start('simulator',['python3',str(HERE/('simulator_dynamics.py' if a.execution_model=='dynamics' else 'simulator.py')),'--scene-style',a.scene_style,'--phase',a.phase,'--output',str(a.output/'simulation'),'--duration',str(a.duration),'--rate',str(a.rate),'--beam-clearance',str(a.beam_clearance),'--nominal-leg-height',str(a.nominal_leg_height)])
   deadline=time.monotonic()+a.duration/max(.1,a.rate)*3+60
   while sim.poll() is None and time.monotonic()<deadline:
    rclpy.spin_once(node,timeout_sec=.02)
    current=node.get_clock().now().nanoseconds*1e-9
+   if current-last_live>=1.:
+    live=dict(stamp=current,last=ev.last,tracking=ev.tracking_rows[-1] if ev.tracking_rows else None)
+    (a.output/'live_status.json').write_text(json.dumps(live,indent=2));last_live=current
    if a.navigate and ev.map_matches and current>8. and navigation_started is None and goal is not None:
-    start_navigation(procs,cfg,ev.last.get('observed_ground_z',0.),a.nominal_leg_height,.15 if a.execution_model=='dynamics' else .14);navigation_started=current
+    start_navigation(procs,cfg,ev.last.get('observed_ground_z',0.),a.nominal_leg_height,.15 if a.execution_model=='dynamics' else .14,a.height_policy,a.fixed_leg_height,a.fixed_height_band);navigation_started=current
     mode_pub.publish(String(data='navigate'))
     print('RELOCALIZED; navigation started at',current,flush=True)
    if navigation_started is not None and goal_sent is None and current-navigation_started>3.:

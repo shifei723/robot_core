@@ -1,6 +1,6 @@
 """Offline XML/CAD side-view renderer. It is never imported by a control process.
 Joint configuration comes from recorded MuJoCo replay, not from a drawn envelope.
-The sprite is placed at the estimated body height in the perception figure.
+The sprite is placed at recorded physical base height, for offline replay only.
 """
 import os
 os.environ.setdefault('MUJOCO_GL','egl')
@@ -24,7 +24,7 @@ class RobotSideView:
         self.option=mujoco.MjvOption();self.option.geomgroup[4]=0;self.option.geomgroup[3]=0
         self.renderer=mujoco.Renderer(self.model,height=height,width=width)
         self.camera=mujoco.MjvCamera();self.camera.orthographic=1;self.camera.distance=1.6;self.camera.elevation=0.
-    def frame(self,t,estimated_base_height):
+    def frame(self,t):
         i=int(np.argmin(abs(self.states[:,0]-t)));self.data.qpos[:]=self.states[i,1:];mujoco.mj_forward(self.model,self.data)
         p=self.data.xpos[self.base];native=self.data.xmat[self.base].reshape(3,3)
         forward=native[:,1];yaw=np.arctan2(forward[1],forward[0])
@@ -36,6 +36,7 @@ class RobotSideView:
         rgba=np.dstack([rgb,visible.astype('uint8')*255])
         camera=self.renderer.scene.camera[0];half_y=(camera.frustum_top-camera.frustum_bottom)/2
         half_x=half_y*rgb.shape[1]/rgb.shape[0]
-        centre=estimated_base_height+.10
+        centre=float(p[2])+.10
+        self.base_height=float(p[2])
         return rgba,[-half_x,half_x,centre-half_y,centre+half_y],float(self.states[i,0])
     def close(self):self.renderer.close()

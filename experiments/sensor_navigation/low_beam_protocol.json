@@ -1,0 +1,16 @@
+{
+  "name": "sensor_driven_low_beam",
+  "beam_clearance_m": 0.68,
+  "nominal_leg_height_m": 0.32,
+  "fixed_low_leg_height_m": 0.18,
+  "fixed_height_tracking_band_m": 0.015,
+  "policies": ["adaptive", "fixed_nominal", "fixed_low"],
+  "repeats": 2,
+  "duration_s": 100,
+  "rate": 0.5,
+  "goal_tolerance_m": 0.25,
+  "minimum_leg_height_m": 0.14,
+  "required_clearance_m": 0.03,
+  "height_recovery_tolerance_m": 0.04,
+  "scope": "Static low-beam mechanism validation, not BARN/DynaBARN and not a dynamic-navigation experiment. Identical prebuilt sensor map, VINS initialization, geometry, speed limits and safety checks. Fixed-low starts lowering only when navigation starts; it does not receive a different localization initialization."
+}

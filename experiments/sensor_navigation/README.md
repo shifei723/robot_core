@@ -273,3 +273,47 @@ python3 experiments/sensor_navigation/compare_reference_tracking.py \
 ```
 
 四联回放：`run2/report/perception_height.gif`；真实 XML 接触动力学侧视：`run2/simulation/contact_dynamics.gif`；转向对比：`comparison/reference_yaw_comparison.png`（同目录含 PDF 和统计 JSON）。这些输出用于本地审查，未改论文。
+
+## 独立低横梁对照与回放高度修正
+
+实验分组、指标和图 5-22 的后续替换条件见 [EXPERIMENT_PLAN_zh.md](EXPERIMENT_PLAN_zh.md)。BARN、DynaBARN 保留原评测，不受本实验影响。三组低横梁配置为自适应高度、固定正常高度和固定低姿态，由 `low_beam_protocol.json` 配置；固定执行高度组的规划器保留 ±15 mm 跟踪误差带，实际高度指令固定；`run_height_suite.py` 冻结协议、脚本、二进制哈希并运行，`analyze_height_suite.py` 导出逐次结果 CSV/JSON 与 300 DPI PNG/PDF。正常高度不能通行时安全拒绝属于预期响应；必须区分安全穿越、终点停车和恢复高度，不能把三者混作同一个成功标记。
+
+图 (c) 原先使用视觉离地估计摆放物理 XML，导致虚假的整体竖直跳变。`RobotSideView.frame(t)` 现在始终按记录的物理 base 高度摆放；不平滑视觉估计，也不将真值注入控制。相机标记采用相同物理高度参考，点云仍使用估计坐标。为避免把图示拼接误认为状态估计输出，图题与说明明确“物理姿态回放与估计点云”。新增独立视觉高度误差图，区分高度估计误差和腿部实际升降。
+
+旧回放与原始数据保留，修正版示例输出到 `output/reference_yaw_navigation_20261207/run2/report_physical_height/`。可用以下命令另存新目录：
+
+```bash
+python3 experiments/sensor_navigation/visualize_perception.py RUN \
+  --mapping MAPPING --output RUN/report_physical_height
+```
+
+本轮试跑还发现：终点制动期间，多次小于 2.5 cm 的目标参考修正可累计成显著偏差。`TerminalStop` 现在累计**参考变化**，当累计修正超过 2.5 cm 且当前距目标超过既有到达半径加 2 cm 时，允许尚未完成的制动重新靠近。单纯里程计距离变化不会触发解除，完成后的保持仍锁存。未放宽原终点误差、速度或安全阈值，并新增累计小修正回归用例。
+
+配置排查记录保存在 `output/low_beam_mechanism_20261207/`，含启动配置错误和修复前导航失败；`output/low_beam_validation_20261207/` 是随后排查过窄固定高度区间的开发记录，也不作为最终分组对照。最终串行冻结版本为 `output/low_beam_final_20261207/`，每条件两次，共六次；不同版本不可混为同一版本统计，原始失败始终保留。
+
+
+最终低横梁结果（每行列出两次运行，不作统计优势声明）：
+
+| 配置 | 穿越并到达停车 | 高度回升 | 目标下发至到达 | 最终真实目标误差 | 接触 |
+|---|---|---|---|---|---|
+| 自适应高度 | 2/2 | 两次回升至约 0.30 m（正常参考 0.32 m，判定容差 0.04 m） | 22.64 / 29.26 s | 0.108 / 0.122 m | 0 |
+| 固定正常高度 | 两次均安全拒绝，未进入横梁 | 不适用 | — | 未到达 | 0 |
+| 固定低姿态 | 2/2 | 保持低姿态 | 18.55 / 17.79 s | 0.215 / 0.216 m | 0 |
+
+自适应组最小保守包络净空为 0.104 / 0.106 m。当前梁高验证的是**保守包络约束下的主动升降流程**；正常站姿 XML 网格顶部约 0.598 m，不能将 0.68 m 梁高写成 CAD 实体必须降身才能通过。正式论文的物理几何必要性工况仍需标定顶部包络、相机安装尺寸并重新建图，详见实验方案。
+
+结果：`report/results.csv`、`report/results.json`、`report/low_beam_comparison.png/pdf`；视觉高度误差：`report/height_estimation_diagnosis.png/pdf`；真实 XML 四联回放：`adaptive_1/report/perception_height.gif`；接触动力学侧视：`adaptive_1/simulation/contact_dynamics.gif`。图中蓝色实线为自适应、砖红点线为固定正常高度、青绿点划线为固定低姿态，深/浅线分别对应第一/二次运行。
+
+长批次可直接由实验容器托管，避免宿主交互终端关闭中断：
+
+```bash
+docker exec -d robot-core-reference-fix-20261207 bash -c '
+  cd /repo
+  python3 experiments/sensor_navigation/run_height_suite.py --inside \
+    --mapping /repo/output/indoor_material_navigation_20261207/mapping \
+    --output /repo/output/my_new_low_beam_suite --jobs 1 \
+    > /repo/output/my_new_low_beam_suite.log 2>&1
+'
+```
+
+批次结束后检查 `run_status.json`。管线返回码 1 也可能是已经完整记录的“导航未到达”，需要结合 `recording_valid` 和逐次指标判断，不能直接丢弃负例。变更几何需重建地图，且结果输出目录必须是新目录。

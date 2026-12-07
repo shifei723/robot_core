@@ -22,8 +22,8 @@ def style():
  cn=next((x for x in ['SimSun','Noto Serif CJK SC','AR PL SungtiL GB','Noto Sans CJK SC'] if x in names),'DejaVu Serif')
  plt.rcParams.update({'font.family':['DejaVu Serif',cn],'font.size':9,'axes.labelsize':9,'xtick.labelsize':8,'ytick.labelsize':8,'legend.fontsize':8,'axes.spines.top':False,'axes.spines.right':False,'pdf.fonttype':42,'axes.unicode_minus':False})
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('run',type=Path);ap.add_argument('--mapping',type=Path,required=True);a=ap.parse_args();out=a.run/'report';style()
- frames=np.load(out/'perception_replay_frames.npz');times=frames['times'];K=frames['K']
+ ap=argparse.ArgumentParser();ap.add_argument('run',type=Path);ap.add_argument('--mapping',type=Path,required=True);ap.add_argument('--output',type=Path);a=ap.parse_args();out=a.output or a.run/'report';out.mkdir(parents=True,exist_ok=True);style()
+ frames=np.load(a.run/'report/perception_replay_frames.npz');times=frames['times'];K=frames['K']
  rows=[r for r in json.loads((a.run/'observations.json').read_text()) if 'map_pose' in r];rt=np.array([r['t']-1 for r in rows]);poses=np.array([r['world_pose'] for r in rows]);maps=np.array([r['map_pose'] for r in rows]);rot=Slerp(rt,Rotation.from_quat(poses[:,3:]));maprot=Slerp(rt,Rotation.from_quat(maps[:,3:]))
  leg=np.array([r.get('/robot/leg_height',np.nan) for r in rows]);cmd=np.array([r.get('leg_height_cmd',np.nan) for r in rows]);visual=np.array([r.get('/realsense/height_above_ground',np.nan) for r in rows]);cloud=np.load(a.mapping/'measured_map_snapshots.npz')['cloud_obstacles'][::2]
  calibration=cv2.FileStorage(str(a.run/'config/vins.yaml'),cv2.FILE_STORAGE_READ);T=calibration.getNode('body_T_cam0').mat();calibration.release()
@@ -68,9 +68,9 @@ def main():
    ax.scatter(dx[roof],z[roof],s=4,c=ORANGE,label='水平表面候选',rasterized=True)
   robot_stamp=None
   if side is not None:
-   sprite,extent,robot_stamp=side.frame(t,h);ax.imshow(sprite,extent=extent,origin='upper',interpolation='lanczos',zorder=5)
-  camera_offset=R@T[:3,3];cam=np.array([camera_offset[:2]@forward,h+camera_offset[2]]);ax.annotate('',xy=(cam[0]+.32,cam[1]),xytext=cam,arrowprops=dict(arrowstyle='-|>',color=BLUE,lw=1.3));ax.scatter(*cam,s=15,c=BLUE,marker='D')
-  ax.axhline(0,c='#6B7280',lw=.8);ax.set(xlim=(-.75,2.9),ylim=(-.05,1.2),xlabel='相对前向距离 / m',ylabel='估计地面以上高度 / m',title='(c) XML 机器人侧视与感知点云');ax.set_aspect('equal',adjustable='box');ax.grid(c='#E5E7EB',ls='--',lw=.6);ax.legend(loc='upper right',fontsize=7)
+   sprite,extent,robot_stamp=side.frame(t);ax.imshow(sprite,extent=extent,origin='upper',interpolation='lanczos',zorder=5)
+  camera_offset=R@T[:3,3];cam=np.array([camera_offset[:2]@forward,(side.base_height if side else h)+camera_offset[2]]);ax.annotate('',xy=(cam[0]+.32,cam[1]),xytext=cam,arrowprops=dict(arrowstyle='-|>',color=BLUE,lw=1.3));ax.scatter(*cam,s=15,c=BLUE,marker='D')
+  ax.axhline(0,c='#6B7280',lw=.8);ax.set(xlim=(-.75,2.9),ylim=(-.05,1.2),xlabel='相对前向距离 / m',ylabel='离地高度 / m',title='(c) 物理姿态回放与估计点云');ax.set_aspect('equal',adjustable='box');ax.grid(c='#E5E7EB',ls='--',lw=.6);ax.legend(loc='upper right',fontsize=7)
   ax=axes[1,1];past=rt<=t;ax.plot(rt[past],leg[past],c=BLUE,lw=1.8,label='编码器 FK 腿高');ax.plot(rt[past],cmd[past],c=ORANGE,ls='--',lw=1.2,label='导航腿高指令');ax.axvline(t,c='#6B7280',ls=':',lw=.8);ax.set(xlim=(times[0],times[-1]),ylim=(.14,.36),xlabel='时间 / s',ylabel='腿高 / m',title='(d) 腿高响应');ax.grid(c='#E5E7EB',ls='--',lw=.6);ax.legend(loc='upper right')
   row=rows[int(np.argmin(abs(rt-t)))];fig.suptitle(f"感知与降身联动回放    t = {t:.2f} s    {row.get('control_state','')}    腿高 = {np.interp(t,rt,leg):.3f} m",fontsize=11)
   stats.append({'t':t,'robot_replay_stamp':robot_stamp,'candidate_points':int(roof.sum()),'candidate_median_height_m':float(np.median(z[roof])) if roof.sum() else None})
@@ -79,8 +79,9 @@ def main():
   fig.canvas.draw();movie.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[:,:,:3].copy()).convert('P',palette=Image.Palette.ADAPTIVE))
  for i in range(len(times)):draw(i)
  if side is not None:side.close()
- movie[0].save(out/'perception_height.gif',save_all=True,append_images=movie[1:],duration=150,loop=0);plt.close(fig)
- notes={'input':'Original RGB/depth/CameraInfo plus estimated VINS/map poses for sensing; XML/recorded physics joints for OFFLINE robot side-view only. No physics state is fed to estimation or planning','orange_points':'Offline explanatory surface selection: local depth normals within ~26 deg of gravity and estimated height 0.35–1.15 m; not an online beam detector or controller output','side_view':'Local heading horizontal projection. Ground reference from recorded visual height. Robot is the frozen XML CAD at recorded physics joint configuration, orthographically rendered with transparent background and placed at the estimated body height; it is not an envelope rectangle. Prior is actual RTAB-Map cloud.','timestamps':'VINS/map recorded poses interpolated with linear translation and Slerp; latest-TF evidence snapshots limit timing precision; visualization is offline, not an online synchronization audit','statistics':stats}
+ frame_ms=max(20,int(round(float(np.median(np.diff(times)))*1000))) if len(times)>1 else 200
+ movie[0].save(out/'perception_height.gif',save_all=True,append_images=movie[1:],duration=frame_ms,loop=0);plt.close(fig)
+ notes={'input':'Original RGB/depth/CameraInfo plus estimated VINS/map poses for sensing; XML/recorded physics joints for OFFLINE robot side-view only. No physics state is fed to estimation or planning','orange_points':'Offline explanatory surface selection: local depth normals within ~26 deg of gravity and estimated height 0.35–1.15 m; not an online beam detector or controller output','side_view':'Local heading horizontal projection. Point clouds use estimated visual-ground height. Robot cutout and camera-height placement use recorded physical base height, with recorded XML joints; physical floor is z=0. This is an offline juxtaposition of physical replay and estimated sensing, not a unified estimator output. No visual-height smoothing or truth feedback is used. Prior is actual RTAB-Map cloud.','timestamps':'VINS/map recorded poses interpolated with linear translation and Slerp; latest-TF evidence snapshots limit timing precision; visualization is offline, not an online synchronization audit','statistics':stats}
  (out/'perception_height_notes.json').write_text(json.dumps(notes,ensure_ascii=False,indent=2))
  print(out/'perception_height.gif')
 if __name__=='__main__':main()

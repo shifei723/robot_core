@@ -18,6 +18,8 @@ DEFAULT_SIM_RATE=.8
 if [[ "$EXECUTION_MODEL" == dynamics ]];then DEFAULT_SIM_RATE=.5;fi
 DOMAIN=${ROS_DOMAIN_ID:-181}
 SCENE_STYLE=${SCENE_STYLE:-indoor}
+HEIGHT_POLICY=${HEIGHT_POLICY:-adaptive}
+FIXED_LEG_HEIGHT=${FIXED_LEG_HEIGHT:-.18}
 PROFILE=${SENSOR_NAV_PROFILE:-main}
 case "$PROFILE" in
  main) BEAM=.68;NOMINAL=.32;;
@@ -59,7 +61,7 @@ case "$ACTION" in
  mapping|all)
   inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase mapping --scene-style "$SCENE_STYLE" --output "$DEST/mapping" --beam-clearance "$BEAM" --nominal-leg-height "$NOMINAL" --duration 64 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
   if [[ "$ACTION" == all ]]; then
-   inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase localization --output "$DEST/navigation" --database "$DEST/mapping/map.db" --goal "$DEST/mapping/recorded_goal.json" --navigate --duration 100 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
+   inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase localization --height-policy "$HEIGHT_POLICY" --fixed-leg-height "$FIXED_LEG_HEIGHT" --output "$DEST/navigation" --database "$DEST/mapping/map.db" --goal "$DEST/mapping/recorded_goal.json" --navigate --duration 100 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
   fi
   ;;
  navigation|relocalization)
@@ -67,7 +69,7 @@ case "$ACTION" in
   MAPPING=${MAPPING#"$ROOT"/};MAPPING="/repo/${MAPPING#/repo/}"
   EXTRA=();DURATION=18
   if [[ "$ACTION" == navigation ]]; then EXTRA=(--navigate --goal "$MAPPING/recorded_goal.json");DURATION=100;fi
-  inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase localization --output "$DEST/$ACTION" --database "$MAPPING/map.db" --duration "$DURATION" --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record "${EXTRA[@]}"
+  inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase localization --height-policy "$HEIGHT_POLICY" --fixed-leg-height "$FIXED_LEG_HEIGHT" --output "$DEST/$ACTION" --database "$MAPPING/map.db" --duration "$DURATION" --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record "${EXTRA[@]}"
   ;;
  *) echo '用法: run.sh build|mapping|relocalization|navigation|all [输出目录]';exit 2;;
 esac

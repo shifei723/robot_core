@@ -14,12 +14,13 @@ class TerminalStop {
       if(!std::isfinite(x)||x<=0) throw std::invalid_argument("invalid terminal stop parameter");
     if(capture_radius>=reached_radius)throw std::invalid_argument("terminal capture must be inside reached radius");
   }
-  void reset(){braking_=reached_=false;quiet_since_=-1.;last_time_=-1.;}
+  void reset(){braking_=reached_=false;quiet_since_=-1.;last_time_=-1.;reference_motion_=0.;}
   void correctReference(double distance,double change) {
     // Re-localization before completion is a target correction, not a new task.
     // Odometry noise alone cannot release braking; completed HOLD remains latched.
-    if(!reached_ && braking_ && change>.025 && distance>reached_radius+.02) {
-      braking_=false;quiet_since_=-1.;
+    if(!reached_ && braking_ && std::isfinite(change) && change>0.)reference_motion_+=change;
+    if(!reached_ && braking_ && reference_motion_>.025 && distance>reached_radius+.02) {
+      braking_=false;quiet_since_=-1.;reference_motion_=0.;
     }
   }
   TerminalStopDecision step(double now,double distance,double measured_v,double measured_w) {
@@ -34,7 +35,9 @@ class TerminalStop {
     const double cap=std::max(0.,nominal-.8*std::max(0.,measured_v-nominal));
     // Finite low-speed capture prevents asymptotic creeping at the zero-cap boundary.
     // This 15 mm entry band stays well inside the independently checked reached radius.
-    if(distance<=capture_radius || (distance<=capture_radius+.015 && std::abs(measured_v)<velocity_tolerance))braking_=true;
+    if(!braking_ && (distance<=capture_radius || (distance<=capture_radius+.015 && std::abs(measured_v)<velocity_tolerance))) {
+      braking_=true;reference_motion_=0.;
+    }
     if(braking_ && !reached_) {
       const bool quiet=distance<=reached_radius && std::abs(measured_v)<velocity_tolerance && std::abs(measured_w)<yaw_tolerance;
       if(!quiet)quiet_since_=-1.;else if(quiet_since_<0.)quiet_since_=now;
@@ -44,6 +47,6 @@ class TerminalStop {
   }
  private:
   bool braking_=false,reached_=false;
-  double quiet_since_=-1.,last_time_=-1.;
+  double quiet_since_=-1.,last_time_=-1.,reference_motion_=0.;
 };
 }

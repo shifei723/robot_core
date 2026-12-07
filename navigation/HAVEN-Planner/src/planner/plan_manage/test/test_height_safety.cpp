@@ -120,3 +120,13 @@ TEST(TerminalStop, FrameCorrectionBeforeCompletionCanReacquireButCompletedHoldIs
  haven_planner::TerminalStop noise;noise.step(1.,.05,.1,0.);noise.correctReference(.3,.01);
  EXPECT_TRUE(noise.step(2.,.3,.05,0.).braking);
 }
+
+TEST(TerminalStop, AccumulatedSmallReferenceCorrectionsCanReleaseIncompleteBraking) {
+ haven_planner::TerminalStop stop;EXPECT_TRUE(stop.step(1.,.05,.1,0.).braking);
+ stop.correctReference(.12,.01);EXPECT_TRUE(stop.step(1.1,.12,.1,0.).braking);
+ stop.correctReference(.19,.01);EXPECT_TRUE(stop.step(1.2,.19,.1,0.).braking);
+ stop.correctReference(.24,.01);EXPECT_FALSE(stop.step(1.3,.24,.1,0.).braking);
+ // Pure odometry distance drift, without reference changes, cannot release it.
+ haven_planner::TerminalStop odom;odom.step(1.,.05,.1,0.);
+ odom.correctReference(.4,0.);EXPECT_TRUE(odom.step(2.,.4,0.,0.).braking);
+}
