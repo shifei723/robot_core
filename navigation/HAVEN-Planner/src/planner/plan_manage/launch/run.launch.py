@@ -118,7 +118,12 @@ def _setup(context):
         cloud = "/dynamic_obstacles/cloud_static"
         need_extrinsic = False
     common = {"use_sim_time": use_sim_time}
+    ground_arg = LaunchConfiguration("ground_filter").perform(context).lower()
+    if ground_arg not in ("auto", "true", "false"):
+        raise ValueError("ground_filter must be auto, true or false")
+    ground_enabled = (is_real and robot_model == "slash") if ground_arg == "auto" else ground_arg == "true"
     planner_overrides = {
+        "grid_map.ground_filter_enabled": ground_enabled,
         **common,
         **intrinsics,
         "fsm.navi_mode": navi_mode,
@@ -428,6 +433,7 @@ def _setup(context):
 def generate_launch_description():
     return LaunchDescription(
         [
+            DeclareLaunchArgument("ground_filter", default_value="auto"),
             DeclareLaunchArgument("robot_model", default_value="go2"),
             DeclareLaunchArgument("is_real_world", default_value="false"),
             DeclareLaunchArgument("navi_mode", default_value="1"),

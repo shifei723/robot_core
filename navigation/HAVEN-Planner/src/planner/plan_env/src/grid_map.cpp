@@ -19,6 +19,24 @@ void load_parameter(rclcpp::Node *node, const std::string &name, T &value, const
 void GridMap::initMap(rclcpp::Node *node)
 {
   node_ = node;
+  load_parameter(node_, "grid_map.ground_filter_enabled", ground_filter_enabled_, false);
+  load_parameter(node_, "grid_map.ground_filter.voxel_size", ground_config_.voxel_size, .10);
+  load_parameter(node_, "grid_map.ground_filter.seed_band", ground_config_.seed_band, .15);
+  load_parameter(node_, "grid_map.ground_filter.distance", ground_config_.distance, .02);
+  load_parameter(node_, "grid_map.ground_filter.max_tilt_deg", ground_config_.max_tilt_deg, 12.);
+  load_parameter(node_, "grid_map.ground_filter.max_height_error", ground_config_.max_height_error, .04);
+  load_parameter(node_, "grid_map.ground_filter.max_radius", ground_config_.max_radius, 3.);
+  load_parameter(node_, "grid_map.ground_filter.min_span", ground_config_.min_span, .4);
+  load_parameter(node_, "grid_map.ground_filter.support_margin", ground_config_.support_margin, .15);
+  load_parameter(node_, "grid_map.ground_filter.min_inlier_ratio", ground_config_.min_inlier_ratio, .35);
+  load_parameter(node_, "grid_map.ground_filter.max_below_ratio", ground_config_.max_below_ratio, .03);
+  load_parameter(node_, "grid_map.ground_filter.min_points", ground_config_.min_points, 25);
+  load_parameter(node_, "grid_map.ground_filter.max_samples", ground_config_.max_samples, 600);
+  load_parameter(node_, "grid_map.ground_filter.iterations", ground_config_.iterations, 64);
+  if (!ground_config_.valid()) throw std::invalid_argument("Invalid grid_map.ground_filter configuration");
+  ground_debug_pub_ = node_->create_publisher<sensor_msgs::msg::PointCloud2>("grid_map/ground_points", rclcpp::SensorDataQoS());
+  obstacle_debug_pub_ = node_->create_publisher<sensor_msgs::msg::PointCloud2>("grid_map/obstacle_points", rclcpp::SensorDataQoS());
+
   load_parameter(node_, "grid_map.dynamic_mask_sentinel", dynamic_mask_sentinel_, -1);
   load_parameter(node_, "grid_map.skip_invalid_depth", skip_invalid_depth_, false);
   load_parameter(node_, "grid_map.require_camera_info", require_camera_info_, false);
@@ -758,7 +776,19 @@ void GridMap::raycastProcess()
   if (md_.proj_points_cnt == 0)
     return;
 
+  if (!md_.ray_pos_.allFinite()) return;
   updateSlidingMap(md_.ray_pos_);
+  if (ground_filter_enabled_) {
+    const auto start = std::chrono::steady_clock::now();
+    ground_result_ = haven_planner::ground::classify(md_.proj_points_, md_.proj_points_cnt,
+        md_.ray_pos_, mp_.ground_height_, mp_.max_ray_length_, ground_config_);
+    const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    RCLCPP_INFO_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000,
+        "[GroundFilter] %s seeds=%zu inliers=%zu ground=%zu/%d rms=%.4f height_error=%.4f fit_ms=%.2f",
+        ground_result_.reason.c_str(), ground_result_.samples, ground_result_.inliers,
+        ground_result_.ground_count, md_.proj_points_cnt, ground_result_.rms, ground_result_.height_error, ms);
+    publishGroundDebug();
+  }
 
   md_.raycast_num_ += 1;
 
@@ -781,6 +811,7 @@ void GridMap::raycastProcess()
   for (int i = 0; i < md_.proj_points_cnt; ++i)
   {
     pt_w = md_.proj_points_[i];
+    if (!pt_w.allFinite()) continue;
 
     // set flag for projected point
 
@@ -806,7 +837,9 @@ void GridMap::raycastProcess()
       }
       else
       {
-        vox_idx = setCacheOccupancy(pt_w, 1);
+        // Ground contributes free-space evidence only, including the endpoint.
+        const bool ground = ground_filter_enabled_ && ground_result_.ground[i];
+        vox_idx = setCacheOccupancy(pt_w, ground ? 0 : 1);
       }
     }
 
@@ -889,7 +922,7 @@ void GridMap::raycastProcess()
     md_.cache_voxel_.pop();
 
     double log_odds_update =
-        md_.count_hit_[idx_ctns] >= md_.count_hit_and_miss_[idx_ctns] - md_.count_hit_[idx_ctns] ? mp_.prob_hit_log_ : mp_.prob_miss_log_;
+        haven_planner::ground::occupiedVote(md_.count_hit_[idx_ctns], md_.count_hit_and_miss_[idx_ctns], ground_filter_enabled_) ? mp_.prob_hit_log_ : mp_.prob_miss_log_;
 
     md_.count_hit_[idx_ctns] = md_.count_hit_and_miss_[idx_ctns] = 0;
 
@@ -1068,11 +1101,12 @@ void GridMap::depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr &i
   const geometry_msgs::msg::Pose &sensor_pose = pose->pose.pose;
   Eigen::Quaterniond ray_q(sensor_pose.orientation.w, sensor_pose.orientation.x,
                            sensor_pose.orientation.y, sensor_pose.orientation.z);
-  if (ray_q.norm() < 1e-6)
+  if (!ray_q.coeffs().allFinite() || ray_q.norm() < 1e-6)
     return;
   ray_q.normalize();
 
   Eigen::Vector3d ray_pos(sensor_pose.position.x, sensor_pose.position.y, sensor_pose.position.z);
+  if (!ray_pos.allFinite()) return;
   if (mp_.need_extrinsic_)
   {
     const Eigen::Matrix3d pose_r = ray_q.toRotationMatrix();
@@ -1117,7 +1151,7 @@ void GridMap::sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &
   const geometry_msgs::msg::Pose &sensor_pose = pose_msg->pose.pose;
   Eigen::Quaterniond ray_q(sensor_pose.orientation.w, sensor_pose.orientation.x,
                            sensor_pose.orientation.y, sensor_pose.orientation.z);
-  if (ray_q.norm() < 1e-6)
+  if (!ray_q.coeffs().allFinite() || ray_q.norm() < 1e-6)
     return;
   ray_q.normalize();
 
@@ -1490,4 +1524,25 @@ void GridMap::publishDepthCloud()
   pcl::toROSMsg(cloud, cloud_msg);
   cloud_msg.header.stamp = node_->now();
   depth_cloud_pub_->publish(cloud_msg);
+}
+
+void GridMap::publishGroundDebug() {
+  const double now = node_->now().seconds();
+  if (ground_debug_last_ >= 0 && now >= ground_debug_last_ && now-ground_debug_last_ < .2) return;
+  if (!ground_debug_pub_->get_subscription_count() && !obstacle_debug_pub_->get_subscription_count()) return;
+  ground_debug_last_ = now;
+  const int stride = std::max(1, (md_.proj_points_cnt+1999)/2000);
+  pcl::PointCloud<pcl::PointXYZ> ground, obstacles;
+  for (int i=0; i<md_.proj_points_cnt; i+=stride) {
+    const auto& p=md_.proj_points_[i];
+    if (!p.allFinite() || (p-md_.ray_pos_).norm()>mp_.max_ray_length_) continue;
+    pcl::PointXYZ point; point.x=p.x(); point.y=p.y(); point.z=p.z();
+    (ground_result_.ground[i] ? ground : obstacles).push_back(point);
+  }
+  auto publish=[&](const auto& pub,const auto& cloud) {
+    if (!pub->get_subscription_count()) return;
+    sensor_msgs::msg::PointCloud2 msg; pcl::toROSMsg(cloud,msg);
+    msg.header.frame_id=mp_.frame_id_; msg.header.stamp=node_->now(); pub->publish(msg);
+  };
+  publish(ground_debug_pub_,ground); publish(obstacle_debug_pub_,obstacles);
 }

@@ -294,6 +294,7 @@ fi
 
 echo "[2/2] 启动 HAVEN-Planner (is_real_world:=true, 336L 内参/话题, BPU_YOLO=$_SEMANTIC_ASSIST)..."
 LAUNCH_ARGS=(
+    ground_filter:="${GRID_GROUND_FILTER:-auto}"
     is_real_world:=true
     robot_model:="$ROBOT_MODEL"
     sensor_type:="$SENSOR_TYPE"

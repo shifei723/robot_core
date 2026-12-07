@@ -21,7 +21,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
-add_library(plan_env src/grid_map.cpp src/raycast.cpp)
+add_library(plan_env src/grid_map.cpp src/raycast.cpp src/local_ground.cpp)
 target_include_directories(plan_env PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -41,4 +41,17 @@ ament_export_targets(export_plan_env HAS_LIBRARY_TARGET)
 ament_export_dependencies(
   cv_bridge Eigen3 geometry_msgs message_filters nav_msgs pcl_conversions
   rclcpp sensor_msgs tf2 tf2_ros visualization_msgs)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_local_ground test/test_local_ground.cpp)
+  target_include_directories(test_local_ground PRIVATE include)
+  target_link_libraries(test_local_ground plan_env)
+  ament_add_gtest(test_ground_raycaster test/test_ground_raycaster.cpp)
+  target_link_libraries(test_ground_raycaster plan_env)
+  ament_add_gtest(test_ground_raycast test/test_ground_raycast.cpp)
+  target_link_libraries(test_ground_raycast plan_env)
+  ament_target_dependencies(test_ground_raycast rclcpp sensor_msgs nav_msgs)
+endif()
+
 ament_package()

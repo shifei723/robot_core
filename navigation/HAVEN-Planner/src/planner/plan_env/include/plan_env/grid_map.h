@@ -19,6 +19,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <queue>
 #include <rclcpp/rclcpp.hpp>
+#include <plan_env/local_ground.hpp>
 #include <rmw/qos_profiles.h>
 #include <tuple>
 #include <sensor_msgs/msg/image.hpp>
@@ -247,6 +248,12 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
+  bool ground_filter_enabled_{false};
+  haven_planner::ground::Config ground_config_;
+  haven_planner::ground::Result ground_result_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr ground_debug_pub_, obstacle_debug_pub_;
+  double ground_debug_last_{-1.};
+  void publishGroundDebug();
   std::unordered_set<Eigen::Vector3i,matrix_hash<Eigen::Vector3i>> prior_voxels_;
   std::unordered_map<Eigen::Vector2i,double,matrix_hash<Eigen::Vector2i>> prior_columns_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr prior_sub_;
