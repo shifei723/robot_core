@@ -157,3 +157,28 @@ EXECUTION_MODEL=dynamics SIM_RATE=.5 STOP_POLICY=native \
 因此本轮可以支持“该动力学模型中能够平衡执行变高度导航”，不能声称“原生终点停车已稳定通过”。原生停车仍需到达保持、底层制动与估计地图一致性的后续适配；不通过放宽终点误差阈值解决。导航指令最高 0.30 m/s，但实际速度峰值约 0.49 m/s，反映低层速度环仍有超调，不能把指令限速当作物理速度上界。完整成功组视觉离地高度 RMSE 约 0.0117 m，最低 FK 腿高约 0.180 m，终点恢复至约 0.315 m。
 
 `navigation_spatial/simulation/contact_dynamics.gif` 展示真实物理状态离线回放，墙壁仅在显示时隐藏、横梁透明；物理接触与建图使用完整几何。`navigation_spatial/report/` 保存相机/地图过程图与时序；底层独立响应见 `control_with_states/balance_response.png/.pdf`。所有失败组保留日志、原始传感器录包、独立评价，不能只汇报成功率为 100%。
+
+
+## 感知与降身可视化、原生停车诊断
+
+`extract_perception_replay.py` 从原录包读取 RGB、左右 IR、深度和 CameraInfo；`visualize_perception.py` 用记录的 VINS 位姿反投影深度，用 RTAB-Map 点云显示横梁与机身包络，联动显示腿高指令/FK 反馈，输出 GIF 与 300 DPI PNG/PDF。橙色水平表面是离线法向/高度筛选的解释标注，不是线上新增的横梁语义检测器；在线规划仍根据占据体素和净空检查降身。可视化不读取真值 CSV 或场景几何。旧录包缺少深度 CameraInfo 时，只在与同分辨率已对齐渲染模型核对一致后使用 color CameraInfo；后续录包已补录 depth CameraInfo。
+
+```bash
+# 在 ROS Docker 环境读取历史消息：
+python3 experiments/sensor_navigation/extract_perception_replay.py output/dynamics_navigation_20261207/navigation_spatial
+# 以下在 Matplotlib / OpenCV / SciPy 环境执行：
+python3 experiments/sensor_navigation/visualize_perception.py \
+ output/dynamics_navigation_20261207/navigation_spatial --mapping output/dynamics_navigation_20261207/mapping
+python3 experiments/sensor_navigation/analyze_native_stop.py \
+ output/dynamics_navigation_20261207/mapping output/dynamics_navigation_20261207/navigation_native_rate05
+```
+
+停车诊断的重要区分：0.5 倍率这次在 25.632 s 首次报告到达时，实际目标距离仅 0.0354 m，估计距离约 0.0122 m，但实际速度仍为 0.306 m/s；26.332 s 又从 GOAL_REACHED 恢复为 TRACKING，最终物理误差增至 0.296 m，控制器仍在转向。该次主要暴露的是制动与终端状态管理，不能泛称为里程计漂移。另一条 `navigation_native_stop` 的地图定位跳变/A* 超时是独立失败模式。
+
+代码对应：`SpatialTracker::step` 使用保留的指令速度判断终端相位，距离离开 finish 半径后相位可退出终点；高度安全控制器逐周期计算 GOAL_REACHED，没有终端保持锁存；其规划状态回调不处理 WAIT_TARGET。实验原生到达判据也只检查零指令，不检查实测速度持续停稳。因此下一步应：按实测速度/底层响应提前制动；增加持续停稳确认；任务完成后保持零平面指令与安全腿高，直到新目标明确解除，而非继续追踪旧曲线。本轮只诊断，尚未实施这些停车控制变更。
+
+### 相机标定审计
+
+**当前结果没有按 336L 工厂参数生成。**当前模拟相机是 320×200、fx=fy=228、cx=159.5、cy=99.5，水平视场约 70.12°，基线 95 mm，模拟 IMU 位于机身原点。仓库保存的 CPC87630003A 标定为 IR/深度 640×400、fx=fy=311.701、cx=320.5、cy=198.0，水平视场约 91.51°，基线 94.603 mm；RGB 则为 640×480，fx≈369.565、fy≈369.710，且真实 IMU/相机存在偏移。详见原始 fixture 与 `output/dynamics_navigation_20261207/camera_calibration_audit.json`。
+
+模拟参数内部一致：渲染、发布 CameraInfo、VINS 与深度反投影使用同一 K，因此这不是向算法喂入错误内参的问题；但是视场和安装外参尚不等效于 336L。后续按设备序列号的实时 CameraInfo / TF 统一渲染、标定、RGB-D 对齐及 IMU 外参后，必须重新建图和导航，不能只改 VINS YAML 或沿用旧图表冒充硬件等效结果。

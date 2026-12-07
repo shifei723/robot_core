@@ -92,7 +92,7 @@ def main():
   procs.start('rtabmap',['ros2','run','rtabmap_slam','rtabmap','--ros-args','--params-file',str(params_file),'-r','odom:=/odometry_base','-r','rgb/image:=/camera/color/image_raw','-r','depth/image:=/camera/depth/image_raw','-r','rgb/camera_info:=/camera/color/camera_info'])
   procs.start('height',['python3',str(ROOT/'tools/ground_anchor.py'),'--ros-args','-p','use_sim_time:=true','-p','current_anchor:=0.2822','-p','write_anchor:=false'])
   if a.record:
-   procs.start('bag',['ros2','bag','record','-o',str(a.output/'sensors_bag'),'--topics','/clock','/camera/left_ir/image_raw','/camera/right_ir/image_raw','/camera/depth/image_raw','/camera/color/image_raw','/camera/color/camera_info','/camera/left_ir/camera_info','/camera/right_ir/camera_info','/camera/gyro_accel/sample','/robot/leg_height','/joint_states'])
+   procs.start('bag',['ros2','bag','record','-o',str(a.output/'sensors_bag'),'--topics','/clock','/camera/left_ir/image_raw','/camera/right_ir/image_raw','/camera/depth/image_raw','/camera/color/image_raw','/camera/color/camera_info','/camera/depth/camera_info','/camera/left_ir/camera_info','/camera/right_ir/camera_info','/camera/gyro_accel/sample','/robot/leg_height','/joint_states'])
   if a.phase=='localization':
    procs.start('free_export',['ros2','run','sensor_navigation_map_evidence','map_free_voxels','--ros-args','-p','use_sim_time:=true'])
    procs.start('map_bridge',['python3',str(HERE/'map_bridge.py'),'--ros-args','-p','use_sim_time:=true'])
