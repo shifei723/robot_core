@@ -1,0 +1,355 @@
+{
+  "before": [
+    {
+      "run": "output/heading_cause_audit_20261207/diagnostic",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 16.809999999,
+      "trajectories": 9,
+      "max_planned_lateral_deviation_m": 0.17711366868344952,
+      "worst_geometry_traj_id": 4,
+      "body_yaw_min_deg": -16.823908472938957,
+      "body_yaw_max_deg": 6.861680028976597,
+      "body_yaw_travel_deg": 47.014660834182564,
+      "command_actual_best_lag_s": 0.11,
+      "command_actual_rmse_radps": 0.008617235803800794,
+      "command_actual_correlation": 0.9979756661820185,
+      "aligned_vio_xy_rmse_m": 0.05413274201286291,
+      "aligned_vio_xy_max_error_m": 0.08959598554680558,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.1529997725350889,
+      "truth_subscribers": []
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/diagnostic_2",
+      "completed": true,
+      "excluded_diagnostic_rows": 1,
+      "goal_to_arrival_s": 27.732,
+      "trajectories": 15,
+      "max_planned_lateral_deviation_m": 0.19137534586543495,
+      "worst_geometry_traj_id": 3,
+      "body_yaw_min_deg": -14.387471458429056,
+      "body_yaw_max_deg": 23.960829281129612,
+      "body_yaw_travel_deg": 145.62140538612914,
+      "command_actual_best_lag_s": 0.09,
+      "command_actual_rmse_radps": 0.021692579710898687,
+      "command_actual_correlation": 0.9959496433955198,
+      "aligned_vio_xy_rmse_m": 0.0795038821241798,
+      "aligned_vio_xy_max_error_m": 0.11046554303305349,
+      "zero_horizontal_references": [
+        {
+          "traj_id": 2,
+          "received": 14.834000000000001,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 4,
+          "received": 16.560000000000002,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 6,
+          "received": 16.834,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 8,
+          "received": 18.934,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 12,
+          "received": 23.659999999,
+          "kind": "hold"
+        }
+      ],
+      "zero_horizontal_peak_abs_cmd_w_radps": 0.57002257736,
+      "zero_horizontal_large_turn_samples": 8,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.14801506516243967,
+      "truth_subscribers": []
+    }
+  ],
+  "geometry_only": [
+    {
+      "run": "output/heading_cause_audit_20261207/fixed_1_retry",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 25.075999998999997,
+      "trajectories": 17,
+      "max_planned_lateral_deviation_m": 0.05718426708336023,
+      "worst_geometry_traj_id": 16,
+      "body_yaw_min_deg": -4.513276949940243,
+      "body_yaw_max_deg": 31.317371688580664,
+      "body_yaw_travel_deg": 127.98137121673544,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.017604801400418875,
+      "command_actual_correlation": 0.9966354476795963,
+      "aligned_vio_xy_rmse_m": 0.05969172883935134,
+      "aligned_vio_xy_max_error_m": 0.10551555609260935,
+      "zero_horizontal_references": [
+        {
+          "traj_id": 3,
+          "received": 14.134,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 11,
+          "received": 21.039999999000003,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 13,
+          "received": 22.089999999,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 15,
+          "received": 22.689999999,
+          "kind": "hold"
+        }
+      ],
+      "zero_horizontal_peak_abs_cmd_w_radps": 0.596435359985,
+      "zero_horizontal_large_turn_samples": 11,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.1549867508986176,
+      "truth_subscribers": []
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/fixed_2",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 15.257999999,
+      "trajectories": 8,
+      "max_planned_lateral_deviation_m": 0.06687880143282895,
+      "worst_geometry_traj_id": 2,
+      "body_yaw_min_deg": -2.067106261488494,
+      "body_yaw_max_deg": 6.861680049562305,
+      "body_yaw_travel_deg": 21.83689404705833,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.005558780891766283,
+      "command_actual_correlation": 0.995851683122177,
+      "aligned_vio_xy_rmse_m": 0.048722325396406994,
+      "aligned_vio_xy_max_error_m": 0.08596298785903168,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.16244616896373826,
+      "truth_subscribers": []
+    }
+  ],
+  "additional_trials": [
+    {
+      "run": "output/heading_cause_audit_20261207/clean_1",
+      "completed": true,
+      "excluded_diagnostic_rows": 1,
+      "goal_to_arrival_s": 20.275999999,
+      "trajectories": 12,
+      "max_planned_lateral_deviation_m": 0.07225629156220495,
+      "worst_geometry_traj_id": 8,
+      "body_yaw_min_deg": -3.1808341598933647,
+      "body_yaw_max_deg": 6.861681042254255,
+      "body_yaw_travel_deg": 40.77035984778942,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.007000332556162615,
+      "command_actual_correlation": 0.9970635100450409,
+      "aligned_vio_xy_rmse_m": 0.051490424105107235,
+      "aligned_vio_xy_max_error_m": 0.09110236581616585,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.1684055508797682,
+      "truth_subscribers": []
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/clean_2",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 19.217999999,
+      "trajectories": 8,
+      "max_planned_lateral_deviation_m": 0.17529160600447663,
+      "worst_geometry_traj_id": 3,
+      "body_yaw_min_deg": -16.086180043390183,
+      "body_yaw_max_deg": 12.45850212589921,
+      "body_yaw_travel_deg": 56.54826080222209,
+      "command_actual_best_lag_s": 0.11,
+      "command_actual_rmse_radps": 0.010218477233730235,
+      "command_actual_correlation": 0.997540222112393,
+      "aligned_vio_xy_rmse_m": 0.11089764556808542,
+      "aligned_vio_xy_max_error_m": 0.15098883628705256,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.17792255563669557,
+      "truth_subscribers": []
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/final_1",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 18.961999999,
+      "trajectories": 8,
+      "max_planned_lateral_deviation_m": 0.06342598167443494,
+      "worst_geometry_traj_id": 2,
+      "body_yaw_min_deg": 0.3252027581667219,
+      "body_yaw_max_deg": 9.677613757882913,
+      "body_yaw_travel_deg": 20.5423401267255,
+      "command_actual_best_lag_s": 0.11,
+      "command_actual_rmse_radps": 0.0035826343669611445,
+      "command_actual_correlation": 0.9969466952587972,
+      "aligned_vio_xy_rmse_m": 0.07467950466338251,
+      "aligned_vio_xy_max_error_m": 0.12404420066052771,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.15749551488242988,
+      "truth_subscribers": []
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/final_2",
+      "completed": false,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": null,
+      "trajectories": 10,
+      "max_planned_lateral_deviation_m": 0.05140113410318639,
+      "worst_geometry_traj_id": 5,
+      "body_yaw_min_deg": -2.000211045500241,
+      "body_yaw_max_deg": 6.861680217001035,
+      "body_yaw_travel_deg": 19.917348969545312,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.001760707413032966,
+      "command_actual_correlation": 0.9961745134052101,
+      "aligned_vio_xy_rmse_m": 0.06424489506187907,
+      "aligned_vio_xy_max_error_m": 0.09871156132226937,
+      "zero_horizontal_references": [],
+      "zero_horizontal_peak_abs_cmd_w_radps": null,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.15051754471027354,
+      "truth_subscribers": []
+    }
+  ],
+  "after": [
+    {
+      "run": "output/heading_cause_audit_20261207/verified_1",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 15.657999999,
+      "trajectories": 10,
+      "max_planned_lateral_deviation_m": 0.07245089737249977,
+      "worst_geometry_traj_id": 2,
+      "body_yaw_min_deg": -1.8461958531060876,
+      "body_yaw_max_deg": 6.861680409690414,
+      "body_yaw_travel_deg": 20.095682021466914,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.0057300531306718454,
+      "command_actual_correlation": 0.9960492317381127,
+      "aligned_vio_xy_rmse_m": 0.04100102680499658,
+      "aligned_vio_xy_max_error_m": 0.0871244733664855,
+      "zero_horizontal_references": [
+        {
+          "traj_id": 8,
+          "received": 21.387999999,
+          "kind": "hold"
+        }
+      ],
+      "zero_horizontal_peak_abs_cmd_w_radps": 0,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.17425772211176316,
+      "truth_subscribers": [],
+      "physical_stop_passed": true,
+      "physical_goal_error_m": 0.08429748877489318,
+      "final_leg_height_m": 0.2824145503151771
+    },
+    {
+      "run": "output/heading_cause_audit_20261207/verified_2",
+      "completed": true,
+      "excluded_diagnostic_rows": 0,
+      "goal_to_arrival_s": 18.861999999,
+      "trajectories": 13,
+      "max_planned_lateral_deviation_m": 0.09429882152334666,
+      "worst_geometry_traj_id": 10,
+      "body_yaw_min_deg": -3.2335294510198,
+      "body_yaw_max_deg": 6.861680702630484,
+      "body_yaw_travel_deg": 26.826299685192176,
+      "command_actual_best_lag_s": 0.1,
+      "command_actual_rmse_radps": 0.005813317073086571,
+      "command_actual_correlation": 0.9956351285634453,
+      "aligned_vio_xy_rmse_m": 0.055838679544760295,
+      "aligned_vio_xy_max_error_m": 0.11101559453831279,
+      "zero_horizontal_references": [
+        {
+          "traj_id": 7,
+          "received": 18.732000000000003,
+          "kind": "hold"
+        },
+        {
+          "traj_id": 11,
+          "received": 21.401999999,
+          "kind": "hold"
+        }
+      ],
+      "zero_horizontal_peak_abs_cmd_w_radps": 0,
+      "zero_horizontal_large_turn_samples": 0,
+      "contacts": 0,
+      "height_contacts": 0,
+      "min_leg_height_m": 0.16194563401545742,
+      "truth_subscribers": [],
+      "physical_stop_passed": true,
+      "physical_goal_error_m": 0.21403591905764896,
+      "final_leg_height_m": 0.27763540106947904
+    }
+  ],
+  "baseline_commit": "812b320",
+  "terminal_replay": {
+    "before": {
+      "first_capture": 23.093999999,
+      "releases": [],
+      "last": {
+        "stamp": "100.993999999",
+        "distance": "0.34741213396",
+        "braking": "1",
+        "reached": "0",
+        "released": "0"
+      }
+    },
+    "after": {
+      "first_capture": 23.093999999,
+      "releases": [
+        27.093999999
+      ],
+      "last": {
+        "stamp": "100.993999999",
+        "distance": "0.34741213396",
+        "braking": "0",
+        "reached": "0",
+        "released": "0"
+      }
+    }
+  },
+  "scope": "Independent runs, identical saved map/calibration/speed/safety settings. Validated height-aware geometry simplification, zero-horizontal reference semantics, incomplete braking recovery and diagnostics differ.",
+  "failed_attempts": "fixed_1: observer encountered PointCloud2 without XYZ fields during concurrent testing; preserved. corrected_1 had foreign wall-clock test diagnostics due CTest APPEND_ENV domain bug; preserved, excluded from primary final comparisons, and rerun as clean_1/clean_2. final_2 timed out in incomplete GOAL_BRAKING after pose correction; preserved and used for deterministic terminal-state replay before adding recovery. Primary verified_1/verified_2 use the final complete implementation.",
+  "truth_usage": "Offline evaluation only; no truth subscribers in full runs.",
+  "sha256": {
+    "install/sensor_navigation/haven_planner/lib/haven_planner/haven_planner_node": "e4ebf3cb405d4efd620fab460d0e43c09bf7f214a1192eb29a49d3ce0c14aec4",
+    "install/sensor_navigation/haven_planner/lib/haven_planner/closed_loop_controller": "dd37d72ba65658447bf6f159392b9ce80136b4d4734bc4aa469e942c293c1c0e",
+    "output/indoor_material_navigation_20261207/mapping/map.db": "2f2ced41f8d4a2fd9c67f4930ab2e02af1c4d7d78ed3d650afc055dde924bbaf"
+  }
+}

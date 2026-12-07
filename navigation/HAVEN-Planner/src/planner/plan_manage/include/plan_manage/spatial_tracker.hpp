@@ -14,7 +14,8 @@ inline double spatialCollisionArrival(double distance,double speed,double accele
   return speed>1e-8?distance/speed:std::numeric_limits<double>::infinity();
 }
 struct SpatialSample { Eigen::Vector3d p; double t,arc,curvature; double curvature_rate=0.; };
-struct SpatialCommand { double v=0,w=0,phase=0,remaining=0,error=0,yaw_error=0,raw_w=0; };
+struct SpatialCommand { double v=0,w=0,phase=0,remaining=0,error=0,yaw_error=0,raw_w=0;
+  Eigen::Vector2d carrot=Eigen::Vector2d::Zero(); };
 // A timing choice is a speed cap, not repeated multiplication of retained v.
 // Preserve curvature when reducing translation; scale zero stops both axes.
 inline SpatialCommand limitSpatialRisk(SpatialCommand command,double scale,double cruise) {
@@ -29,15 +30,26 @@ class SpatialTracker {
  public:
   std::vector<SpatialSample> samples;
   size_t index=0;
-  double v=0,w=0;
+  double v=0,w=0,vertical_phase=0.;
   double lookahead_base=.12,lookahead_time=.20,heading_deadband=0.,yaw_response_time=0.,yaw_acceleration=2.;
   Eigen::Vector2d previous_position=Eigen::Vector2d::Zero();
   bool have_position=false,aligning=false;
-  void setPath(std::vector<SpatialSample> path) {samples=std::move(path);index=0;have_position=false;aligning=false;}
+  void setPath(std::vector<SpatialSample> path) {samples=std::move(path);index=0;have_position=false;aligning=false;vertical_phase=samples.empty()?0.:samples.front().t;}
   SpatialCommand step(const Eigen::Vector2d &position,double yaw,double dt,
       double max_v,double max_w,double acceleration,double finish,double lookahead_scale=1.) {
     SpatialCommand out;
     if(samples.empty()) {v=w=0;return out;}
+    if(samples.back().arc-samples.front().arc<=1e-6) {
+      // EmergencyStop encodes a hold as repeated identical controls. A hold
+      // is not a positional pursuit request after inertia or VIO corrections
+      // move the robot away from its snapshot. A vertical-only reference has
+      // no horizontal bearing either; advance its height schedule by time.
+      v=w=0.;aligning=false;
+      vertical_phase=std::min(samples.back().t,vertical_phase+std::clamp(dt,0.,.05));
+      out.phase=vertical_phase;out.carrot=samples.front().p.head<2>();
+      out.error=(out.carrot-position).norm();
+      return out;
+    }
     const double movement=have_position?(position-previous_position).norm():
         (position-samples.front().p.head<2>()).norm();
     const double search_end=samples[index].arc+std::max(.08,2.*movement+.08);
@@ -85,7 +97,7 @@ class SpatialTracker {
     const double desired_w=w+(raw_w-w)*(yaw_response_time>0?dt/(yaw_response_time+dt):1.);
     w+=std::clamp(desired_w-w,-yaw_acceleration*dt,yaw_acceleration*dt);out.raw_w=raw_w;
     out.v=v;out.w=w;out.phase=(goal_distance<finish && v<.02)?samples.back().t:samples[index].t;out.remaining=remaining;
-    out.error=std::sqrt(best);out.yaw_error=error;
+    out.error=std::sqrt(best);out.yaw_error=error;out.carrot=samples[carrot].p.head<2>();
     return out;
   }
 };

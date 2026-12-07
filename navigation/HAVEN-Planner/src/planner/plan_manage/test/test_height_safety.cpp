@@ -145,3 +145,25 @@ TEST(TerminalStop, PositionGoalSetCapturesOnlyWhenStoppingEnvelopeFits) {
  haven_planner::TerminalStop reverse;
  EXPECT_FALSE(reverse.step(1.,.14,-.3,0.).braking);
 }
+
+TEST(TerminalStop, IncompleteCaptureCanRecoverAfterPersistentQuietPoseCorrection) {
+ haven_planner::TerminalStop stop;
+ EXPECT_TRUE(stop.step(1.,.14,.02,0.).braking);
+ EXPECT_TRUE(stop.step(1.1,.35,.02,0.).braking);
+ EXPECT_TRUE(stop.step(1.4,.35,.02,0.).braking);
+ auto retry=stop.step(1.61,.35,.02,0.);
+ EXPECT_TRUE(retry.reacquire);EXPECT_FALSE(retry.braking);EXPECT_GT(retry.speed_cap,0.);
+ EXPECT_FALSE(stop.step(1.7,.34,.02,0.).reacquire);
+ haven_planner::TerminalStop rotating;rotating.step(1.,.05,.01,0.);
+ EXPECT_TRUE(rotating.step(2.,.35,.01,.2).braking);
+ EXPECT_TRUE(rotating.step(3.,.35,.01,.2).braking);
+ haven_planner::TerminalStop noisy;noisy.step(1.,.05,.01,0.);
+ noisy.step(1.1,.35,.01,0.);noisy.step(1.4,.17,.01,0.);
+ EXPECT_TRUE(noisy.step(1.7,.35,.01,0.).braking);
+ EXPECT_TRUE(noisy.step(2.,.35,.01,0.).braking);
+ // A completed task can never be reactivated by subsequent drift.
+ haven_planner::TerminalStop completed;completed.step(1.,.05,0.,0.);
+ ASSERT_TRUE(completed.step(1.6,.05,0.,0.).reached);
+ EXPECT_TRUE(completed.step(2.,.35,0.,0.).reached);
+ EXPECT_TRUE(completed.step(3.,.35,0.,0.).reached);
+}

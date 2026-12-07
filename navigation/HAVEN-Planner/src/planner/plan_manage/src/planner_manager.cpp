@@ -494,9 +494,23 @@ namespace haven_planner
     bool planar=true;
     for(const auto &p:path) if(std::abs(p.z()-start.z())>.005) planar=false;
     if(node_->get_parameter("manager.shortcut_wheel_path").as_bool() &&
-       canReuseStaticCorridor() && planar) {
-      path=shortcutWheelPath(path,grid_map_->getResolution()*.4,
-        [this](const Eigen::Vector3d &p,double yaw){return grid_map_->getInflateOccupancyAdaptive(p,yaw)==0;});
+       canReuseStaticCorridor()) {
+      // Visibility simplification is valid in (x,y,height), not just at a
+      // constant height. Keeping raw lattice zigzags only during body-height
+      // changes introduces artificial differential-drive heading demands.
+      // Preserve both search inflation and the physical execution envelope;
+      // the resulting spline is still certified below with raw-path fallback.
+      const auto free=[this](const Eigen::Vector3d &p,double yaw){
+        return grid_map_->getInflateOccupancyAdaptive(p,yaw)==0 &&
+               !trajectoryCollision(p,yaw);
+      };
+      const auto projected=projectWheelPathToChord(path,grid_map_->getResolution()*.4,free);
+      double transverse_change=0.;
+      for(size_t i=0;i<path.size();++i)transverse_change=std::max(transverse_change,(path[i]-projected[i]).head<2>().norm());
+      path=shortcutWheelPath(projected,grid_map_->getResolution()*.4,free);
+      RCLCPP_INFO(node_->get_logger(),"WHEEL_GEOMETRY raw=%zu simplified=%zu projection_change=%.4f start_search_free=%d start_execution_free=%d",
+        raw_path.size(),path.size(),transverse_change,
+        grid_map_->getInflateOccupancyAdaptive(start,execution_yaw_)==0,!trajectoryCollision(start,execution_yaw_));
     }
     UniformBspline spline;
     DynamicPathResult dynamic_choice;

@@ -1,6 +1,7 @@
 #include <plan_manage/spatial_tracker.hpp>
 #include <plan_manage/static_motion_safety.hpp>
 #include <plan_manage/wheel_shortcut.hpp>
+#include <Eigen/Geometry>
 #include <cassert>
 #include <iostream>
 using namespace haven_planner;
@@ -33,6 +34,36 @@ int main(){
  auto shortened=shortcutWheelPath(bend,.01,free);
  assert(shortened.size()>=3); // direct shortcut would cut through the obstacle
  auto straight=shortcutWheelPath(bend,.01,[](const auto&,double){return true;});assert(straight.size()==2);
+ // Height-changing paths need the same visibility simplification as planar
+ // paths, while retaining low-clearance transitions. Check arbitrary headings.
+ for(double angle:{0.,.7,1.8}) {
+   Eigen::Rotation2Dd rotation(angle);
+   std::vector<Eigen::Vector3d> height_path{{0,0,.32},{.4,.05,.22},
+     {.8,-.07,.20},{1.3,.08,.20},{2.3,0,.20},{2.6,0,.32},{3,0,.32}};
+   for(auto &p:height_path)p.head<2>()=rotation*p.head<2>().eval();
+   auto ceiling_free=[&](const Eigen::Vector3d &p,double){
+     Eigen::Vector2d local=rotation.inverse()*p.head<2>();
+     return !(local.x()>=1. && local.x()<=2. && p.z()>.23);
+   };
+   auto projected=projectWheelPathToChord(height_path,.01,ceiling_free);
+   for(size_t i=0;i<projected.size();++i) {
+     const Eigen::Vector2d local=rotation.inverse()*projected[i].head<2>();
+     assert(std::abs(local.y())<1e-9 && projected[i].z()==height_path[i].z());
+   }
+   std::vector<Eigen::Vector3d> detour{{0,0,.32},{.5,.6,.2},{2.5,.6,.2},{3,0,.32}};
+   for(auto &p:detour)p.head<2>()=rotation*p.head<2>().eval();
+   auto blocked=[&](const Eigen::Vector3d &p,double){
+     const Eigen::Vector2d local=rotation.inverse()*p.head<2>();
+     return !(local.x()>=1. && local.x()<=2. && std::abs(local.y())<.4);
+   };
+   auto retained=projectWheelPathToChord(detour,.01,blocked);
+   for(size_t i=0;i<detour.size();++i)assert((retained[i]-detour[i]).norm()<1e-9);
+   auto simplified=shortcutWheelPath(height_path,.01,ceiling_free);
+   assert(simplified.size()<height_path.size() && simplified.size()>2);
+   for(size_t i=1;i<simplified.size();++i)
+     for(int k=0;k<=500;++k)
+       assert(ceiling_free(simplified[i-1]+(simplified[i]-simplified[i-1])*(double(k)/500),0.));
+ }
  SpatialTracker rate_limited;auto sharp_rate=path;
  for(auto &p:sharp_rate)p.curvature_rate=40.;rate_limited.setPath(sharp_rate);
  double sx=0.;for(int i=0;i<200;++i){auto cmd=rate_limited.step({sx,0},0,.01,.5,1,.5,.15);
@@ -84,6 +115,22 @@ int main(){
    short_energy+=a.w*a.w;long_energy+=b.w*b.w;
  }
  assert(long_energy<short_energy*.5);
+ // Emergency stop snapshots must not become point-pursuit targets when
+ // residual inertia moves the body 40 cm beyond the recorded stop point.
+ for(double heading:{-2.5,0.,2.5}) {
+   SpatialTracker hold;hold.v=.3;hold.w=.4;
+   hold.setPath({{{1.,-.1,.2},0.,0.,0.},{{1.,-.1,.2},3.,0.,0.}});
+   auto cmd=hold.step({1.4,-.15},heading,.01,.3,.6,.3,.08);
+   assert(cmd.v==0. && cmd.w==0. && cmd.raw_w==0. && cmd.yaw_error==0.);
+ }
+ // Height-only references need temporal progress even while planar arc is zero.
+ SpatialTracker vertical;vertical.setPath({{{0,0,.32},0.,0.,0.},{{0,0,.15},3.,0.,0.}});
+ double phase=0.;
+ for(int i=0;i<350;++i) {
+   auto cmd=vertical.step({.03,-.02},1.,.01,.3,.6,.3,.08);
+   assert(cmd.v==0. && cmd.w==0. && cmd.phase>=phase);phase=cmd.phase;
+ }
+ assert(std::abs(phase-3.)<1e-9);
  // A stopped position-only endpoint must not rotate toward a noisy/behind carrot.
  for(double heading:{-.8,0.,.8,2.8}) {
    SpatialTracker endpoint;endpoint.setPath({{{0,0,.25},0,0,0},{{.1,0,.25},1,.1,0}});

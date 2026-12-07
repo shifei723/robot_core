@@ -850,6 +850,11 @@ private:
     TerminalStopDecision terminal{max_vx_,false,false};
     if(terminal_active) {
       terminal=terminal_stop_.step(current.seconds(),(task_goal_-odom_pos_.head<2>()).norm(),measured_forward_speed_,measured_yaw_rate_);
+      if(terminal.reacquire) {
+        std_msgs::msg::Bool request;request.data=true;replan_request_pub_->publish(request);
+        last_replan_request_=current.seconds();
+        RCLCPP_WARN(get_logger(),"Incomplete goal braking invalidated by sustained pose correction; request measured-state replan");
+      }
       if(v>terminal.speed_cap && v>1e-6){w*=terminal.speed_cap/v;v=terminal.speed_cap;}
       if(terminal.braking){v=w=0.;frozen=true;}
     }
@@ -1113,6 +1118,10 @@ private:
          <<",\"yaw_error\":"<<yaw_error<<",\"raw_w\":"<<spatial.raw_w<<",\"cmd_w\":"<<w<<",\"measured_w\":"<<measured_yaw_rate_
          <<",\"cmd_v\":"<<v<<",\"measured_v\":"<<measured_forward_speed_<<",\"path_error\":"<<spatial.error
          <<",\"goal_distance\":"<<(have_task_goal_?(task_goal_-odom_pos_.head<2>()).norm():-1.)
+         <<",\"odom_x\":"<<odom_pos_.x()<<",\"odom_y\":"<<odom_pos_.y()<<",\"odom_yaw\":"<<odom_yaw_
+         <<",\"carrot_x\":"<<spatial.carrot.x()<<",\"carrot_y\":"<<spatial.carrot.y()
+         <<",\"spatial_index\":"<<spatial_tracker_.index<<",\"remaining\":"<<spatial.remaining
+         <<",\"aligning\":"<<spatial_tracker_.aligning<<",\"phase\":"<<spatial.phase
          <<",\"current_ground\":"<<current_ground<<",\"trajectory_ground\":"<<traj_ground_z_<<",\"state\":\""<<state<<"\"}";
       std_msgs::msg::String m;m.data=log.str();tracking_metrics_pub_->publish(m);last_tracking_report_=current.seconds();
     }

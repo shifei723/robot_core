@@ -22,7 +22,7 @@ def pose(m):
  return [p.x,p.y,p.z,q.x,q.y,q.z,q.w]
 class Evidence:
  def __init__(self,node):
-  self.node=node;self.tracking_rows=[];self.snapshots={};self.rows=[];self.counts={};self.last={};self.map_matches=[];self.frames=[];self.subs=[];self.buffer=Buffer();self.listener=TransformListener(self.buffer,node)
+  self.node=node;self.trajectories=[];self.tracking_rows=[];self.snapshots={};self.rows=[];self.counts={};self.last={};self.map_matches=[];self.frames=[];self.subs=[];self.buffer=Buffer();self.listener=TransformListener(self.buffer,node)
   self.subs.append(node.create_subscription(Odometry,'/odometry_base',self.odom,200))
   for name in ['/cloud_map','/cloud_ground','/cloud_obstacles','/octomap_empty_space','/grid_map/observed_free','/dynamic_obstacles/static_prior','/grid_map/occupancy']:
    self.subs.append(node.create_subscription(PointCloud2,name,lambda m,n=name:self.cloud(m,n),(qos_profile_sensor_data if name=='/grid_map/occupancy' else QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))))
@@ -32,11 +32,14 @@ class Evidence:
   self.subs.append(node.create_subscription(String,'/planning/tracking_metrics',self.tracking,30))
   self.subs.append(node.create_subscription(PoseStamped,'/planning/task_goal_reference',lambda m:self.last.update({'canonical_goal_world':[m.pose.position.x,m.pose.position.y,m.pose.position.z]}),QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
   self.subs.append(node.create_subscription(PoseStamped,'/planning/task_goal',lambda m:self.last.update({'task_goal_world':[m.pose.position.x,m.pose.position.y,m.pose.position.z]}),QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
-  self.subs.append(node.create_subscription(Bspline,'/planning/bspline',lambda m:self.counts.update(bsplines=self.counts.get('bsplines',0)+1),30))
+  self.subs.append(node.create_subscription(Bspline,'/planning/bspline',self.trajectory,30))
   self.subs.append(node.create_subscription(String,'/height_control/state',lambda m:self.last.update({'control_state':m.data}),30))
   self.subs.append(node.create_subscription(Twist,'/cmd_vel',lambda m:self.last.update({'cmd_vx':m.linear.x,'cmd_wz':m.angular.z}),30))
   self.subs.append(node.create_subscription(Float32,'/leg_height_cmd',lambda m:self.last.update({'leg_height_cmd':m.data}),30))
   self.subs.append(node.create_subscription(String,'/planning/status',lambda m:self.last.update({'planner_state':m.data}),30))
+ def trajectory(self,m):
+  self.counts['bsplines']=self.counts.get('bsplines',0)+1
+  self.trajectories.append(dict(received=self.node.get_clock().now().nanoseconds*1e-9,traj_id=m.traj_id,order=m.order,start_time=m.start_time.sec+m.start_time.nanosec*1e-9,knots=list(m.knots),points=[[p.x,p.y,p.z] for p in m.pos_pts]))
  def tracking(self,m):
   try:self.tracking_rows.append(json.loads(m.data))
   except (ValueError,TypeError):pass
@@ -44,6 +47,8 @@ class Evidence:
   self.counts['rtabmap_info']=self.counts.get('rtabmap_info',0)+1
   if m.loop_closure_id>0 or m.proximity_detection_id>0:self.map_matches.append(dict(t=m.header.stamp.sec+m.header.stamp.nanosec*1e-9,loop=m.loop_closure_id,proximity=m.proximity_detection_id))
  def cloud(self,m,name):
+  if not {'x','y','z'}.issubset({f.name for f in m.fields}):
+   key=name+'_invalid_cloud_schema';self.counts[key]=self.counts.get(key,0)+1;return
   self.snapshots[name]=point_cloud2.read_points_numpy(m,field_names=('x','y','z'),skip_nans=True).copy()
   self.counts[name]=self.counts.get(name,0)+1;self.last[name+'_points']=m.width*m.height
   if name=='/cloud_ground':
@@ -143,6 +148,7 @@ def main():
   if bad:raise RuntimeError('ground truth subscription violation: '+str(bad))
   np.savez_compressed(a.output/'measured_map_snapshots.npz',**{k.strip('/').replace('/','_'):v for k,v in ev.snapshots.items()})
   (a.output/'tracking_diagnostics.json').write_text(json.dumps(ev.tracking_rows))
+  (a.output/'trajectories.json').write_text(json.dumps(ev.trajectories))
   (a.output/'graph_subscriptions.json').write_text(json.dumps(graph,indent=2));(a.output/'observations.json').write_text(json.dumps(ev.rows));(a.output/'map_matches.json').write_text(json.dumps(ev.map_matches,indent=2))
   report=dict(phase=a.phase,execution_model=a.execution_model,stop_policy=a.stop_policy,navigation_started=navigation_started,goal_sent=goal_sent,estimated_arrival=arrived,aborted=aborted,counts=ev.counts,last=ev.last,pose_rows=len(ev.rows),map_matches=len(ev.map_matches),truth_subscribers=bad,completed=False)
   if a.phase=='mapping':

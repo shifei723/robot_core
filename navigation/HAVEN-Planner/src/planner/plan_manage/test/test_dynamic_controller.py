@@ -229,3 +229,46 @@ def test_planned_speed_matches_trajectory_and_zero_plan_holds():
         try:proc.wait(timeout=5)
         except subprocess.TimeoutExpired:proc.kill();proc.wait()
         node.destroy_node();rclpy.shutdown()
+
+
+def test_height_controller_emergency_hold_cannot_turn_toward_stale_stop_point():
+    """A repeated-point EmergencyStop must brake both axes after body drift."""
+    from std_msgs.msg import Header
+    from sensor_msgs_py import point_cloud2
+    rclpy.init(); node = Node('height_hold_contract_test'); commands=[]; states=[]
+    exe=os.path.join(get_package_prefix('haven_planner'),'lib','haven_planner','closed_loop_controller')
+    process=subprocess.Popen([exe,'--ros-args','-p','height_safety_enabled:=true',
+        '-p','height_spatial_tracking:=true','-p','max_vy:=0.0','-p','static_prior_required:=false',
+        '-r','cmd_vel:=/test_height_hold/cmd'])
+    node.create_subscription(Twist,'/test_height_hold/cmd',lambda m:commands.append((m.linear.x,m.angular.z)),10)
+    node.create_subscription(String,'/height_control/state',lambda m:states.append(m.data),10)
+    op=node.create_publisher(Odometry,'/body_pose',10)
+    sp=node.create_publisher(Bspline,'/planning/bspline',10)
+    mp=node.create_publisher(PointCloud2,'/grid_map/occupancy',10)
+    cp=node.create_publisher(PointCloud2,'/cloud',10)
+    od=Odometry();od.header.frame_id='world';od.pose.pose.orientation.w=1.;od.pose.pose.position.z=.2822
+    def pump(seconds):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            stamp=node.get_clock().now().to_msg();od.header.stamp=stamp;op.publish(od)
+            h=Header();h.frame_id='world';h.stamp=stamp
+            empty=point_cloud2.create_cloud_xyz32(h,[]);mp.publish(empty);cp.publish(empty)
+            rclpy.spin_once(node,timeout_sec=.01)
+    spline=Bspline();spline.order=3;spline.traj_id=1
+    spline.pos_pts=[Point(x=i*.2,y=0.,z=.2822) for i in range(12)]
+    spline.knots=[(i-3)*.4 for i in range(16)]
+    try:
+        pump(.7);sp.publish(spline);pump(.4)
+        assert any(v>.03 for v,w in commands),'Warm-up must actually unlock motion; no vacuous WAIT_MAP pass'
+        hold=Bspline();hold.order=3;hold.traj_id=2
+        hold.pos_pts=[Point(x=0.,y=0.,z=.2822) for i in range(6)]
+        hold.knots=[float(i-3) for i in range(10)]
+        od.pose.pose.position.x=.4;sp.publish(hold);pump(.08);commands.clear();states.clear();pump(.35)
+        assert len(commands)>5
+        assert all(abs(v)<1e-9 and abs(w)<1e-9 for v,w in commands), 'Emergency hold must not spin back to its snapshot'
+        assert states and not any(s.startswith('WAIT_') for s in states), 'Inputs must remain fresh throughout the assertion'
+    finally:
+        process.terminate()
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:process.kill();process.wait()
+        node.destroy_node();rclpy.shutdown()
