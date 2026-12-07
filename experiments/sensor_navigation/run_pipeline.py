@@ -70,7 +70,7 @@ class Processes:
 def main():
  signal.signal(signal.SIGTERM,lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
  ap=argparse.ArgumentParser();ap.add_argument('--output',type=Path,required=True);ap.add_argument('--phase',choices=['mapping','localization'],default='mapping')
- ap.add_argument('--stop-policy',choices=['supervised','native'],default='supervised');ap.add_argument('--execution-model',choices=['kinematic','dynamics'],default='kinematic');ap.add_argument('--duration',type=float,default=64.);ap.add_argument('--beam-clearance',type=float);ap.add_argument('--nominal-leg-height',type=float);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--database',type=Path);ap.add_argument('--navigate',action='store_true');ap.add_argument('--goal',type=Path);ap.add_argument('--record',action='store_true');a=ap.parse_args();a.output=a.output.resolve();a.output.mkdir(exist_ok=False,parents=True)
+ ap.add_argument('--scene-style',choices=['legacy','indoor']);ap.add_argument('--stop-policy',choices=['supervised','native'],default='supervised');ap.add_argument('--execution-model',choices=['kinematic','dynamics'],default='kinematic');ap.add_argument('--duration',type=float,default=64.);ap.add_argument('--beam-clearance',type=float);ap.add_argument('--nominal-leg-height',type=float);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--database',type=Path);ap.add_argument('--navigate',action='store_true');ap.add_argument('--goal',type=Path);ap.add_argument('--record',action='store_true');a=ap.parse_args();a.output=a.output.resolve();a.output.mkdir(exist_ok=False,parents=True)
  cfg=a.output/'config';generate(cfg);database=a.output/'map.db'
  if a.beam_clearance is None:
   old_manifest=a.database.parent/'world_manifest.json' if a.database else None
@@ -78,7 +78,10 @@ def main():
  if a.nominal_leg_height is None:
   old_manifest=a.database.parent/'world_manifest.json' if a.database else None
   a.nominal_leg_height=json.loads(old_manifest.read_text()).get('nominal_leg_height',.25) if old_manifest and old_manifest.exists() else .25
- (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'execution_model':a.execution_model,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
+ if a.scene_style is None:
+  visual_manifest=a.database.parent/'world_manifest.json' if a.database else None
+  a.scene_style=json.loads(visual_manifest.read_text()).get('scene_style','legacy') if visual_manifest and visual_manifest.exists() else 'indoor'
+ (a.output/'world_manifest.json').write_text(json.dumps({'beam_clearance':a.beam_clearance,'nominal_leg_height':a.nominal_leg_height,'execution_model':a.execution_model,'scene_style':a.scene_style,'usage':'simulator configuration only; not loaded by planning or localization'},indent=2))
  if a.phase=='localization' and a.database:
   shutil.copy2(a.database.resolve(),database)
  if a.phase=='localization' and not database.exists():raise RuntimeError('saved mapping database required')
@@ -100,7 +103,7 @@ def main():
   mode_pub=node.create_publisher(String,'/sim/mode',10);goal_pub=node.create_publisher(PoseStamped,'/goal_pose',10)
   navigation_started=None;goal_sent=None;arrived=None;aborted=None;motion_seen=False
   time.sleep(3)
-  sim=procs.start('simulator',['python3',str(HERE/('simulator_dynamics.py' if a.execution_model=='dynamics' else 'simulator.py')),'--phase',a.phase,'--output',str(a.output/'simulation'),'--duration',str(a.duration),'--rate',str(a.rate),'--beam-clearance',str(a.beam_clearance),'--nominal-leg-height',str(a.nominal_leg_height)])
+  sim=procs.start('simulator',['python3',str(HERE/('simulator_dynamics.py' if a.execution_model=='dynamics' else 'simulator.py')),'--scene-style',a.scene_style,'--phase',a.phase,'--output',str(a.output/'simulation'),'--duration',str(a.duration),'--rate',str(a.rate),'--beam-clearance',str(a.beam_clearance),'--nominal-leg-height',str(a.nominal_leg_height)])
   deadline=time.monotonic()+a.duration/max(.1,a.rate)*3+60
   while sim.poll() is None and time.monotonic()<deadline:
    rclpy.spin_once(node,timeout_sec=.02)

@@ -161,7 +161,7 @@ EXECUTION_MODEL=dynamics SIM_RATE=.5 STOP_POLICY=native \
 
 ## 感知与降身可视化、原生停车诊断
 
-`extract_perception_replay.py` 从原录包读取 RGB、左右 IR、深度和 CameraInfo；`visualize_perception.py` 用记录的 VINS 位姿反投影深度，用 RTAB-Map 点云显示横梁与机身包络，联动显示腿高指令/FK 反馈，输出 GIF 与 300 DPI PNG/PDF。橙色水平表面是离线法向/高度筛选的解释标注，不是线上新增的横梁语义检测器；在线规划仍根据占据体素和净空检查降身。可视化不读取真值 CSV 或场景几何。旧录包缺少深度 CameraInfo 时，只在与同分辨率已对齐渲染模型核对一致后使用 color CameraInfo；后续录包已补录 depth CameraInfo。
+`extract_perception_replay.py` 从原录包读取 RGB、左右 IR、深度和 CameraInfo；`visualize_perception.py` 用记录的 VINS 位姿反投影深度，用 RTAB-Map 点云显示横梁与机身包络，联动显示腿高指令/FK 反馈，输出 GIF 与 300 DPI PNG/PDF。橙色水平表面是离线法向/高度筛选的解释标注，不是线上新增的横梁语义检测器；在线规划仍根据占据体素和净空检查降身。点云反投影不使用真值位姿；新版 XML 侧视单独读取冻结模型和物理关节回放，只用于离线显示。旧录包缺少深度 CameraInfo 时，只在与同分辨率已对齐渲染模型核对一致后使用 color CameraInfo；后续录包已补录 depth CameraInfo。
 
 ```bash
 # 在 ROS Docker 环境读取历史消息：
@@ -218,3 +218,23 @@ EXECUTION_MODEL=dynamics STOP_POLICY=native \
  MAPPING_DIR=output/dynamics_navigation_20261207/mapping \
  bash experiments/sensor_navigation/run.sh navigation output/stop_check
 ```
+
+
+## 木质横梁、室内墙面与 XML 侧视四联图
+
+默认 `SCENE_STYLE=indoor`：感知场景使用木纹横梁、米白涂料墙（含少量装饰画）和暖灰瓷砖地面，不再使用灰噪声与随机数字标记。材质函数统一放在 `surface_textures.py`；MuJoCo 外部回放使用木纹障碍与浅色涂料墙，关闭近侧遮挡墙方便观察。两种渲染器不是像素级同一光照模型。材质不改变碰撞几何、摩擦、质量、控制增益或相机标定。`world_manifest.json` 保存样式；载入历史缺少样式字段的地图时按 `legacy` 处理，避免新外观和旧地图混用。
+
+四联图保留相机 RGB、深度、侧视点云和腿高响应；第三幅将蓝色矩形替换为冻结 Slash XML 的真实 CAD 网格。`dynamics/side_view.py` 用录下的关节构型生成正交侧视透明图，在估计地面/机身参考内摆放。它是离线可视化：关节构型来自物理回放，不回灌定位/建图/规划，也不把实际世界几何混入感知点云。正交比例和前向方向有独立检查记录。
+
+本次新场景结果保存在 `output/indoor_material_navigation_20261207/`：实际建图 117 节点；同地图、同控制配置两次导航都完成了降身通行、没有非轮环境接触。首次 `navigation/` 最终物理目标误差 0.276 m，规划器重试，未通过；同参数复测 `navigation_repeat/` 误差 0.144 m，原生停车评价通过，发目标到确认到达约 18.59 s。两组都保留，不能只选复测宣称稳定成功。完整评价和末端坐标差异见 `material_trials_summary.json`。
+
+首次失败末尾，控制器距保留的 world 目标约 0.132 m，却距地图系原目标约 0.289 m；按末尾估计 TF 重新投影目标，与初始保留 world 目标的水平差约 0.169 m。控制器停在 GOAL_REACHED，规划器仍 GEN_NEW_TRAJ，并出现搜索端点越界。当前目标桥接在新目标到来时只转换一次，故这组证据指向目标坐标/完成判据以及高度参考的衔接，而非单纯提高制动速度或 A* 超时能解决。上述为诊断，本文材质/绘图更新没有擅自修改目标坐标链路。
+
+```bash
+EXECUTION_MODEL=dynamics SCENE_STYLE=indoor bash experiments/sensor_navigation/run.sh all output/my_indoor_scene
+# 提取与四联图（前者在 ROS 环境，后者需 MuJoCo + Matplotlib，支持 MUJOCO_GL=egl）：
+python3 experiments/sensor_navigation/extract_perception_replay.py output/my_indoor_scene/navigation
+python3 experiments/sensor_navigation/visualize_perception.py output/my_indoor_scene/navigation --mapping output/my_indoor_scene/mapping
+```
+
+新版四联 GIF 及四幅关键帧 PNG/PDF：`navigation_repeat/report/perception_height*`。首次失败组图像只截取 8–42 s 活动窗口，原始 100 s 数据完整保留，裁切窗口在提取 JSON 中标明。相机目前仍是先前的简化模拟标定，本轮没有改成 336L 工厂参数，也没有更新论文。

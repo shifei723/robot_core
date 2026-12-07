@@ -15,6 +15,11 @@ class SensorModel(unittest.TestCase):
   good=(status[:,0]>0)&(np.abs(p[:,1]-q[:,1])<.8)&(expected>3)&(disparity>2)
   self.assertGreater(np.count_nonzero(good),30)
   self.assertLess(float(np.median(np.abs(disparity[good]-expected[good])/expected[good])),.12)
+ def test_material_changes_rgb_but_preserves_depth_geometry(self):
+  pos=np.array([.5,0.,.35]);old=Scene(.68,style='legacy');new=Scene(.68,style='indoor')
+  a,da=old.render(pos,0.);b,db=new.render(pos,0.)
+  np.testing.assert_array_equal(da,db)
+  self.assertGreater(float(np.mean(np.abs(a.astype(float)-b.astype(float)))),10.)
  def test_unknown_neighbour_is_not_filled_during_voxel_resampling(self):
   p=(np.indices((5,5,5)).reshape(3,-1).T+.5)*.05
   self.assertEqual(len(resample_observed_free(p,np.eye(3),np.zeros(3),np.ones(3)*.1,padding=0)),125)

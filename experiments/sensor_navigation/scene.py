@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import cv2
 import numpy as np
+from surface_textures import make_texture
 
 from calibration import WIDTH,HEIGHT,FX,CX,CY,BASELINE,R_BC,LEFT,RIGHT
 
@@ -13,7 +14,8 @@ class Plane:
     texture: np.ndarray
 
 class Scene:
-    def __init__(self,beam_clearance=.61):
+    def __init__(self,beam_clearance=.61,style="indoor"):
+        self.style=style
         self.planes=[]
         self.add([-1.2,-1.4,0],[7.,0,0],[0,2.8,0],1)
         self.add([-1.2,-1.4,2.4],[7.,0,0],[0,2.8,0],2)
@@ -28,14 +30,18 @@ class Scene:
     def add(self,p,u,v,seed):
         rng=np.random.default_rng(seed)
         shape=(max(64,int(np.linalg.norm(v)*180)),max(64,int(np.linalg.norm(u)*180)))
-        gray=cv2.GaussianBlur(rng.integers(60,210,shape,dtype=np.uint8),(5,5),0)
-        image=np.repeat(gray[:,:,None],3,axis=2)
-        for i in range(max(100,shape[0]*shape[1]//1000)):
-            x,y=rng.integers([2,2],[shape[1]-3,shape[0]-3]);c=tuple(int(z) for z in rng.integers(20,235,3))
-            cv2.rectangle(image,(int(x),int(y)),(int(x)+int(rng.integers(2,12)),int(y)+int(rng.integers(2,12))),c,-1)
-        for y in range(30,shape[0],100):
-            for x in range(20,shape[1],130):
-                cv2.putText(image,f'{seed}:{x//130}-{y//100}',(x,y),cv2.FONT_HERSHEY_SIMPLEX,.35,(35,35,35),1,cv2.LINE_AA)
+        if self.style=='indoor':
+            kind='wood' if seed>=10 else ('floor' if seed==1 else ('ceiling' if seed==2 else 'wall'))
+            image=make_texture(kind,*shape,seed)
+        else:
+            gray=cv2.GaussianBlur(rng.integers(60,210,shape,dtype=np.uint8),(5,5),0)
+            image=np.repeat(gray[:,:,None],3,axis=2)
+            for i in range(max(100,shape[0]*shape[1]//1000)):
+                x,y=rng.integers([2,2],[shape[1]-3,shape[0]-3]);c=tuple(int(z) for z in rng.integers(20,235,3))
+                cv2.rectangle(image,(int(x),int(y)),(int(x)+int(rng.integers(2,12)),int(y)+int(rng.integers(2,12))),c,-1)
+            for y in range(30,shape[0],100):
+                for x in range(20,shape[1],130):
+                    cv2.putText(image,f'{seed}:{x//130}-{y//100}',(x,y),cv2.FONT_HERSHEY_SIMPLEX,.35,(35,35,35),1,cv2.LINE_AA)
         self.planes.append(Plane(np.array(p,float),np.array(u,float),np.array(v,float),image))
     def box(self,lo,hi,seed):
         for axis in range(3):

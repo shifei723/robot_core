@@ -12,12 +12,12 @@ from rosgraph_msgs.msg import Clock
 from scene import Scene,WIDTH,HEIGHT,FX,CX,CY,BASELINE
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--phase',choices=['mapping','localization'],required=True)
+    ap=argparse.ArgumentParser();ap.add_argument('--scene-style',choices=['legacy','indoor'],default='indoor');ap.add_argument('--phase',choices=['mapping','localization'],required=True)
     ap.add_argument('--output',type=Path,required=True);ap.add_argument('--duration',type=float,default=100)
     ap.add_argument('--nominal-leg-height',type=float,default=.25);ap.add_argument('--beam-clearance',type=float,default=.61);ap.add_argument('--rate',type=float,default=.6);ap.add_argument('--image-hz',type=float,default=15.)
     a=ap.parse_args();a.output.mkdir(parents=True,exist_ok=True);(a.output/'frames').mkdir(exist_ok=True)
     rclpy.init();node=rclpy.create_node('stereo_rgbd_sensor_sim',parameter_overrides=[Parameter('use_sim_time',value=True)])
-    scene=Scene(a.beam_clearance);rng=np.random.default_rng(37);t=0.;dt=.005;next_image=0.;next_save=0.
+    scene=Scene(a.beam_clearance,style=a.scene_style);rng=np.random.default_rng(37);t=0.;dt=.005;next_image=0.;next_save=0.
     x,y,yaw=(0.,0.,0.) if a.phase=='mapping' else (.3,-.12,.12)
     h=a.nominal_leg_height;hv=0.;vx=wz=0.;previous_velocity=np.zeros(3);cmd=[0.,0.,-1e6];height=[a.nominal_leg_height];mode=[a.phase]
     node.create_subscription(Twist,'/cmd_vel',lambda m:cmd.__setitem__(slice(None),[m.linear.x,m.angular.z,t]),10)
@@ -93,5 +93,5 @@ def main():
             deadline=wall_start+t/max(a.rate,.01);delay=deadline-time.monotonic()
             if delay>0:time.sleep(delay)
     finally:
-        raw.close();(a.output/'simulator_summary.json').write_text(json.dumps(dict(phase=a.phase,beam_clearance=a.beam_clearance,nominal_leg_height=a.nominal_leg_height,duration=t,wall_seconds=time.monotonic()-wall_start,model='bounded kinematic actuator with geometric collision checking, not balance/contact dynamics',truth_topic='/evaluation/ground_truth',sensor_sources=['stereo textured rendering','depth rendering','specific-force IMU model','noisy joint encoders']),indent=2));node.destroy_node();rclpy.shutdown()
+        raw.close();(a.output/'simulator_summary.json').write_text(json.dumps(dict(phase=a.phase,scene_style=a.scene_style,beam_clearance=a.beam_clearance,nominal_leg_height=a.nominal_leg_height,duration=t,wall_seconds=time.monotonic()-wall_start,model='bounded kinematic actuator with geometric collision checking, not balance/contact dynamics',truth_topic='/evaluation/ground_truth',sensor_sources=['stereo textured rendering','depth rendering','specific-force IMU model','noisy joint encoders']),indent=2));node.destroy_node();rclpy.shutdown()
 if __name__=='__main__':main()

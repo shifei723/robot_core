@@ -17,6 +17,7 @@ fi
 DEFAULT_SIM_RATE=.8
 if [[ "$EXECUTION_MODEL" == dynamics ]];then DEFAULT_SIM_RATE=.5;fi
 DOMAIN=${ROS_DOMAIN_ID:-181}
+SCENE_STYLE=${SCENE_STYLE:-indoor}
 PROFILE=${SENSOR_NAV_PROFILE:-main}
 case "$PROFILE" in
  main) BEAM=.68;NOMINAL=.32;;
@@ -56,7 +57,7 @@ case "$ACTION" in
   inside bash -c 'source /opt/ros/jazzy/setup.bash; CMAKE_BUILD_PARALLEL_LEVEL=3 MAKEFLAGS=-j3 colcon --log-base log/sensor_navigation build --base-paths navigation/HAVEN-Planner experiments/sensor_navigation/map_evidence --build-base build/sensor_navigation --install-base install/sensor_navigation --packages-up-to haven_planner sensor_navigation_map_evidence --executor sequential --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/usr/bin/python3'
   ;;
  mapping|all)
-  inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase mapping --output "$DEST/mapping" --beam-clearance "$BEAM" --nominal-leg-height "$NOMINAL" --duration 64 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
+  inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase mapping --scene-style "$SCENE_STYLE" --output "$DEST/mapping" --beam-clearance "$BEAM" --nominal-leg-height "$NOMINAL" --duration 64 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
   if [[ "$ACTION" == all ]]; then
    inside python3 experiments/sensor_navigation/run_pipeline.py --stop-policy "$STOP_POLICY" --execution-model "$EXECUTION_MODEL" --phase localization --output "$DEST/navigation" --database "$DEST/mapping/map.db" --goal "$DEST/mapping/recorded_goal.json" --navigate --duration 100 --rate "${SIM_RATE:-$DEFAULT_SIM_RATE}" --record
   fi
