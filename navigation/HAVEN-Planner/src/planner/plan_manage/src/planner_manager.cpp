@@ -504,6 +504,14 @@ namespace haven_planner
         return grid_map_->getInflateOccupancyAdaptive(p,yaw)==0 &&
                !trajectoryCollision(p,yaw);
       };
+      const auto chord=heightAwareWheelChord(start,goal,
+        node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_,
+        grid_map_->getResolution()*.4,grid_map_->getResolution()*.2,
+        .06/std::max(.01,pp_.max_vel_),free);
+      if(!chord.empty()) {
+        path=chord;
+        RCLCPP_INFO(node_->get_logger(),"WHEEL_HEIGHT_CHORD samples=%zu",path.size());
+      }
       const auto projected=projectWheelPathToChord(path,grid_map_->getResolution()*.4,free);
       double transverse_change=0.;
       for(size_t i=0;i<path.size();++i)transverse_change=std::max(transverse_change,(path[i]-projected[i]).head<2>().norm());
@@ -577,8 +585,20 @@ namespace haven_planner
         if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {safe=false;break;}
       }
       if(!safe) {
-        path=raw_path;
-        if(!makeLocallyTimedWheelSpline(path,pp_.max_vel_,pp_.max_acc_,.06,spline)) return false;
+        // A valid height-aware chord can become invalid when a cubic rounds
+        // its descent/ceiling corners. Preserve those checked corners before
+        // reverting to a lateral lattice detour.
+        bool corners_safe=makeCornerPreservingWheelSpline(path,pp_.max_vel_,pp_.max_acc_,.06,spline);
+        if(corners_safe) for(double t=0;t<=spline.getTimeSum();t+=.02) {
+          const Eigen::Vector3d p=spline.evaluateDeBoorT(t);
+          const Eigen::Vector3d v=spline.getDerivative().evaluateDeBoorT(t);
+          if(trajectoryCollision(p,std::atan2(v.y(),v.x()))) {corners_safe=false;break;}
+        }
+        if(corners_safe)RCLCPP_INFO(node_->get_logger(),"WHEEL_SHORTCUT_CORNERS: retained certified height geometry");
+        else {
+          path=raw_path;
+          if(!makeLocallyTimedWheelSpline(path,pp_.max_vel_,pp_.max_acc_,.06,spline)) return false;
+        }
       }
     }
     auto certified=[&](UniformBspline& curve) {

@@ -108,6 +108,7 @@ class SlashSim:
                                    extend_h=JUMP_EXTEND_H)
 
         # 目标 (脚本实验直接改属性, 等价控制面板)
+        self.speed_acceleration_limit = None  # None preserves legacy experimental response.
         self.target_vel = 0.0
         self.target_yaw_rate = 0.0
         self.target_h = DEFAULT_HEIGHT
@@ -120,6 +121,7 @@ class SlashSim:
         self.wheel_vel_f = 0.0
         self.speed_error = 0.0
         self.ik_x = 0.0
+        self._brake_direction = 1.0
         self._brake_pending = False   # 急停待决: 指令降为 0 后等轮速过零清速度环积分
         self._last_target_vel = 0.0
         self.hip_kp_now = JUMP_NORMAL_KP
@@ -128,6 +130,17 @@ class SlashSim:
         # 外力扰动窗口 [t0, t1, fx, fy, fz]
         self._push = None
         self.log = {k: [] for k in LOG_FIELDS}
+
+    def configure_navigation_drive(self, acceleration_limit=.3, integral_band=.05):
+        """Match the planner reference slew and integrate only steady speed error.
+
+        This configures the simulated motor controller; no body pose/velocity
+        from the physics engine is used as feedback.
+        """
+        if not all(math.isfinite(x) and x>0 for x in [acceleration_limit,integral_band]):
+            raise ValueError('invalid navigation drive configuration')
+        self.speed_acceleration_limit=float(acceleration_limit)
+        self.speed_ctrl.integral_separation=float(integral_band)
 
     def _set_hip_kp(self, kp):
         for ai in range(4):
@@ -207,7 +220,12 @@ class SlashSim:
         on_ground = self._on_ground()
 
         # 2. 目标平滑 + 腿高插值
-        self.vel_sp += (self.target_vel - self.vel_sp) * dt / (VEL_LPF_TAU + dt)
+        if self.speed_acceleration_limit is None:
+            self.vel_sp += (self.target_vel - self.vel_sp) * dt / (VEL_LPF_TAU + dt)
+        else:
+            limit=float(self.speed_acceleration_limit)
+            if not math.isfinite(limit) or limit<=0:raise ValueError('invalid speed acceleration limit')
+            self.vel_sp += _clamp(self.target_vel-self.vel_sp,-limit*dt,limit*dt)
         pitch_sp_prev = self.pitch_sp
         self.pitch_sp += (self.target_pitch - self.pitch_sp) * dt / (PITCH_LPF_TAU + dt)
         target_pitch_rate = (self.pitch_sp - pitch_sp_prev) / dt
@@ -224,12 +242,16 @@ class SlashSim:
             self._set_hip_kp(hip_kp)
 
         # 3. 速度环 → IK X
-        # 急停检测: 指令下降沿 (>0.1 → 0) 武装; 轮速过零时一次性清积分,
-        # 消除制动反向积分残余导致的 ~1m 倒退 (实测回退 1003→43mm)
-        if self._last_target_vel > 0.1 and self.target_vel == 0.0:
-            self._brake_pending = True
+        # 停车捕获: 任意非零指令归零时武装，按实际运动方向检测过零；
+        # 新运动指令取消旧捕获，前进、倒车和渐进减速采用相同规则。
+        stopping=abs(self.target_vel)<=1e-6
+        if stopping and abs(self._last_target_vel)>1e-6:
+            self._brake_pending=True
+            self._brake_direction=math.copysign(1.,actual_vel if abs(actual_vel)>.01 else self._last_target_vel)
+        elif not stopping:
+            self._brake_pending=False
         self._last_target_vel = self.target_vel
-        if self._brake_pending and actual_vel <= 0.0:
+        if self._brake_pending and abs(self.vel_sp)<.01 and self._brake_direction*actual_vel<=0.:
             self.speed_ctrl.clear_integral()
             self._brake_pending = False
         if not self.jump.freeze_speed:

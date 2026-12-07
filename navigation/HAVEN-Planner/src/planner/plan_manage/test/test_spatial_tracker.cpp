@@ -6,6 +6,26 @@
 #include <iostream>
 using namespace haven_planner;
 int main(){
+ // Visibility primitive must work at arbitrary heading, descend from actual
+ // ceiling evidence, and reject a wall rather than drive straight through it.
+ for(double angle:{0.,.7,2.1}) {
+   const Eigen::Vector2d along(std::cos(angle),std::sin(angle));
+   auto ceiling=[along](const Eigen::Vector3d& p,double){
+     const double x=p.head<2>().dot(along);
+     return p.z()>=.15 && (x<.8 || x>1.2 || p.z()<=.23);
+   };
+   Eigen::Vector3d a(0,0,.32),b(2*along.x(),2*along.y(),.32);
+   auto chord=heightAwareWheelChord(a,b,.15,.01,.01,.2,ceiling);
+   assert(!chord.empty() && (chord.front()-a).norm()<1e-9 && (chord.back()-b).norm()<1e-9);
+   for(const auto& p:chord) {
+     assert(ceiling(p,angle));
+     assert(std::abs(p.x()*along.y()-p.y()*along.x())<1e-9);
+   }
+   auto wall=[along](const Eigen::Vector3d& p,double){
+     return std::abs(p.head<2>().dot(along)-1.)>.1;
+   };
+   assert(heightAwareWheelChord(a,b,.15,.01,.01,.2,wall).empty());
+ }
  auto far=[](const Eigen::Vector3d&p,double){return p.x()<1.;};
  auto near=[](const Eigen::Vector3d&p,double){return p.x()<.1;};
  assert(brakingMotionFree(Eigen::Vector3d::Zero(),0.,.5,0.,.5,0.,.5,far));
@@ -115,6 +135,25 @@ int main(){
    short_energy+=a.w*a.w;long_energy+=b.w*b.w;
  }
  assert(long_energy<short_energy*.5);
+ // Endpoint steering keeps the existing preview distance instead of amplifying
+ // a 7 cm lateral error at a target only a few centimetres ahead.
+ std::vector<SpatialSample> short_path;
+ for(int i=0;i<=20;++i)short_path.push_back({{i*.01,0,.25},i*.02,i*.01,0.});
+ for(double x:{0.,.10,.16}) {
+   SpatialTracker ending;ending.lookahead_base=.28;ending.lookahead_time=.8;
+   ending.setPath(short_path);ending.v=.1;
+   auto cmd=ending.step({x,.07},0.,.01,.3,.6,.3,.08);
+   assert(cmd.extrapolated_carrot && cmd.carrot.x()>.2);
+   assert(std::abs(cmd.raw_w)<.15);
+   assert(cmd.phase<short_path.back().t); // virtual aim does not complete a task
+ }
+ // Ending on a curve must still execute the turn; no fixed-yaw terminal lock.
+ SpatialTracker corner_end;corner_end.lookahead_base=.28;corner_end.lookahead_time=.8;
+ auto ending_curve=route;ending_curve.resize(201);corner_end.setPath(ending_curve);
+ pose.setZero();yaw=0.;
+ for(int i=0;i<1800;++i){auto cmd=corner_end.step(pose,yaw,.01,.5,1.,.5,.15);
+   pose+=Eigen::Vector2d(std::cos(yaw),std::sin(yaw))*cmd.v*.01;yaw+=cmd.w*.01;}
+ assert((pose-ending_curve.back().p.head<2>()).norm()<.16 && yaw>1.);
  // Emergency stop snapshots must not become point-pursuit targets when
  // residual inertia moves the body 40 cm beyond the recorded stop point.
  for(double heading:{-2.5,0.,2.5}) {

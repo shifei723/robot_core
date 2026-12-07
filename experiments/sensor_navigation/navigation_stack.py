@@ -20,7 +20,7 @@ def start_navigation(procs,folder,ground_z,nominal_leg_height=.25,minimum_leg_he
   'grid_map.double_cylinder_radius':.43,'grid_map.double_cylinder_offset':0.,
   'optimization.height_min':minimum_leg_height+.0322,'optimization.height_nominal':nominal_leg_height+.0322,'optimization.max_vel':.3,'optimization.max_acc':.3})
  c=yaml.safe_load((base/'config/controllers.yaml').read_text())['closed_loop_controller']['ros__parameters']
- c.update({'use_sim_time':True,'max_vx':.3,'max_vyaw':.6,'height_safety_enabled':True,
+ c.update({'use_sim_time':True,'max_vx':.3,'max_vyaw':.6,'height_safety_enabled':True,'static_acceleration_limit':p['manager.max_acc'],
   'static_prior_required':True,'body_top_offset':.34,'ceiling_margin':.03,'height_spatial_tracking':True,'odom_twist_in_world':True,
   'leg_height_default':nominal_leg_height,'leg_height_min':minimum_leg_height,'leg_height_max':.37,'dynamic_prediction':'off','data_timeout':.8,'terminal_stop_enabled':True,'terminal_reference_required':True,'spatial_lookahead_base':.28,'spatial_lookahead_time':.8,'spatial_heading_deadband':.025,'spatial_yaw_response_time':.15,'spatial_yaw_acceleration':1.2})
  if height_policy not in ['adaptive','fixed_nominal','fixed_low']:raise ValueError('unknown height policy')

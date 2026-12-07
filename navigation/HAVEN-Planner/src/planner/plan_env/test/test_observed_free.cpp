@@ -19,6 +19,18 @@ TEST(ObservedFree, BoundedObservedColumnNeverClearsHitsOrUnseenNeighbour) {
   sensor_msgs::PointCloud2Iterator<float> x(m,"x"),y(m,"y"),z(m,"z");for(auto& q:p){*x=q.x();*y=q.y();*z=q.z();++x;++y;++z;}return m;
  };
  spin(20);prior->publish(cloud({{.013,.013,.56}}));spin(8);
+ // The single-cylinder footprint must have identical clearance at every yaw.
+ // Asymmetric prior data and sub-voxel query positions expose rotating-stencil
+ // aliasing; unknown-space certification must also remain yaw invariant.
+ for(double radius:{.08,.13,.43})for(double x:{.023,.083,.133}) {
+   const Eigen::Vector3d q(x,.093,.28);bool base_verified=false;
+   const double ceiling=map.queryCeilingHeight(q,0.,&base_verified,radius,0.);
+   for(double yaw:{.13,.7,1.1,2.6}) {
+     bool rotated_verified=false;
+     EXPECT_EQ(map.queryCeilingHeight(q,yaw,&rotated_verified,radius,0.),ceiling);
+     EXPECT_EQ(rotated_verified,base_verified);
+   }
+ }
  bool verified=true;map.queryCeilingHeight({.013,.013,.28},0,&verified,0.,0.);EXPECT_FALSE(verified);
  std::vector<Eigen::Vector3d> p;for(int i=1;i<=11;++i)p.emplace_back(.013,.013,i*.05+.025);
  // Observe a disk only up to the lowest prior ceiling. Unknown air above it

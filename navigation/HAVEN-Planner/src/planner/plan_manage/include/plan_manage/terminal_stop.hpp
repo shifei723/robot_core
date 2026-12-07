@@ -24,7 +24,7 @@ class TerminalStop {
       braking_=false;quiet_since_=-1.;reference_motion_=0.;
     }
   }
-  TerminalStopDecision step(double now,double distance,double measured_v,double measured_w) {
+  TerminalStopDecision step(double now,double distance,double measured_v,double measured_w,bool auxiliary_settled=true) {
     if(!std::isfinite(now)||!std::isfinite(distance)||!std::isfinite(measured_v)||!std::isfinite(measured_w))
       return {0.,true,false};
     if(now<last_time_)quiet_since_=reacquire_since_=-1.;
@@ -62,7 +62,7 @@ class TerminalStop {
       }
     }
     if(braking_ && !reached_) {
-      const bool quiet=distance<=reached_radius && std::abs(measured_v)<velocity_tolerance && std::abs(measured_w)<yaw_tolerance;
+      const bool quiet=auxiliary_settled && distance<=reached_radius && std::abs(measured_v)<velocity_tolerance && std::abs(measured_w)<yaw_tolerance;
       if(!quiet)quiet_since_=-1.;else if(quiet_since_<0.)quiet_since_=now;
       if(quiet_since_>=0. && now-quiet_since_>=settle_duration)reached_=true;
     }

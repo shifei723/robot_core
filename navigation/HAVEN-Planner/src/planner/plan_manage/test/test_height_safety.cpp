@@ -167,3 +167,12 @@ TEST(TerminalStop, IncompleteCaptureCanRecoverAfterPersistentQuietPoseCorrection
  EXPECT_TRUE(completed.step(2.,.35,0.,0.).reached);
  EXPECT_TRUE(completed.step(3.,.35,0.,0.).reached);
 }
+
+TEST(TerminalStop, AuxiliaryPostureMustSettleBeforeCompletingButCannotReleaseCompletedHold) {
+ haven_planner::TerminalStop stop;
+ EXPECT_TRUE(stop.step(1.,.14,.01,0.,false).braking);
+ EXPECT_FALSE(stop.step(2.,.14,.01,0.,false).reached);
+ EXPECT_FALSE(stop.step(3.,.14,.01,0.,true).reached);
+ EXPECT_TRUE(stop.step(3.51,.14,.01,0.,true).reached);
+ EXPECT_TRUE(stop.step(4.,.3,.01,0.,false).reached);
+}

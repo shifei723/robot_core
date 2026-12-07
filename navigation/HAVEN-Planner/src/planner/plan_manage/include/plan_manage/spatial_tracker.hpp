@@ -15,7 +15,8 @@ inline double spatialCollisionArrival(double distance,double speed,double accele
 }
 struct SpatialSample { Eigen::Vector3d p; double t,arc,curvature; double curvature_rate=0.; };
 struct SpatialCommand { double v=0,w=0,phase=0,remaining=0,error=0,yaw_error=0,raw_w=0;
-  Eigen::Vector2d carrot=Eigen::Vector2d::Zero(); };
+  Eigen::Vector2d carrot=Eigen::Vector2d::Zero();
+  bool extrapolated_carrot=false; };
 // A timing choice is a speed cap, not repeated multiplication of retained v.
 // Preserve curvature when reducing translation; scale zero stops both axes.
 inline SpatialCommand limitSpatialRisk(SpatialCommand command,double scale,double cruise) {
@@ -32,9 +33,16 @@ class SpatialTracker {
   size_t index=0;
   double v=0,w=0,vertical_phase=0.;
   double lookahead_base=.12,lookahead_time=.20,heading_deadband=0.,yaw_response_time=0.,yaw_acceleration=2.;
+  Eigen::Vector2d terminal_tangent=Eigen::Vector2d::Zero();
   Eigen::Vector2d previous_position=Eigen::Vector2d::Zero();
   bool have_position=false,aligning=false;
-  void setPath(std::vector<SpatialSample> path) {samples=std::move(path);index=0;have_position=false;aligning=false;vertical_phase=samples.empty()?0.:samples.front().t;}
+  void setPath(std::vector<SpatialSample> path) {samples=std::move(path);index=0;have_position=false;aligning=false;vertical_phase=samples.empty()?0.:samples.front().t;
+    terminal_tangent.setZero();
+    for(size_t i=samples.size();i>1;--i) {
+      const Eigen::Vector2d segment=(samples[i-1].p-samples[i-2].p).head<2>();
+      if(segment.norm()>1e-6) {terminal_tangent=segment.normalized();break;}
+    }
+  }
   SpatialCommand step(const Eigen::Vector2d &position,double yaw,double dt,
       double max_v,double max_w,double acceleration,double finish,double lookahead_scale=1.) {
     SpatialCommand out;
@@ -66,7 +74,16 @@ class SpatialTracker {
     const double lookahead=lookahead_scale*(lookahead_base+lookahead_time*std::abs(v));
     size_t carrot=index;
     while(carrot+1<samples.size() && samples[carrot].arc<samples[index].arc+lookahead) ++carrot;
-    const Eigen::Vector2d target=samples[carrot].p.head<2>()-position;
+    Eigen::Vector2d steering_point=samples[carrot].p.head<2>();
+    if(remaining<lookahead && terminal_tangent.squaredNorm()>.5) {
+      // Maintain a geometric preview at the end of a position-only path.
+      // Shrinking the pursuit distance to a noisy point amplifies tiny lateral
+      // errors into large yaw demands. The tangent supplies a steering aim,
+      // not permission to drive past the goal: endpoint braking is unchanged.
+      steering_point=samples.back().p.head<2>()+terminal_tangent*(lookahead-remaining);
+      out.extrapolated_carrot=true;
+    }
+    const Eigen::Vector2d target=steering_point-position;
     const double bearing=target.norm()>1e-6?std::atan2(target.y(),target.x()):yaw;
     const double error=std::atan2(std::sin(bearing-yaw),std::cos(bearing-yaw));
     double desired=max_v;
@@ -97,7 +114,7 @@ class SpatialTracker {
     const double desired_w=w+(raw_w-w)*(yaw_response_time>0?dt/(yaw_response_time+dt):1.);
     w+=std::clamp(desired_w-w,-yaw_acceleration*dt,yaw_acceleration*dt);out.raw_w=raw_w;
     out.v=v;out.w=w;out.phase=(goal_distance<finish && v<.02)?samples.back().t:samples[index].t;out.remaining=remaining;
-    out.error=std::sqrt(best);out.yaw_error=error;out.carrot=samples[carrot].p.head<2>();
+    out.error=std::sqrt(best);out.yaw_error=error;out.carrot=steering_point;
     return out;
   }
 };

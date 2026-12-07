@@ -272,3 +272,84 @@ def test_height_controller_emergency_hold_cannot_turn_toward_stale_stop_point():
         try:process.wait(timeout=5)
         except subprocess.TimeoutExpired:process.kill();process.wait()
         node.destroy_node();rclpy.shutdown()
+
+
+@pytest.mark.parametrize('initial_height',[.18,.32])
+def test_idle_height_reference_does_not_ratchet_down_with_loaded_fk(initial_height):
+    """Simulate 2 mm servo sag: repeated idle commands must not integrate it."""
+    from std_msgs.msg import Header, Float32
+    from sensor_msgs_py import point_cloud2
+    rclpy.init();node=Node('idle_height_reference_test');heights=[]
+    exe=os.path.join(get_package_prefix('haven_planner'),'lib','haven_planner','closed_loop_controller')
+    process=subprocess.Popen([exe,'--ros-args','-p','height_safety_enabled:=true',
+        '-p',f'leg_height_default:={initial_height}','-p','static_prior_required:=false',
+        '-r','leg_height_cmd:=/test_idle_height/command','-r','cmd_vel:=/test_idle_height/cmd'])
+    node.create_subscription(Float32,'/test_idle_height/command',lambda m:heights.append(m.data),10)
+    op=node.create_publisher(Odometry,'/body_pose',10)
+    hp=node.create_publisher(Float32,'/robot/leg_height',10)
+    mp=node.create_publisher(PointCloud2,'/grid_map/occupancy',10)
+    cp=node.create_publisher(PointCloud2,'/cloud',10)
+    od=Odometry();od.header.frame_id='world';od.pose.pose.orientation.w=1.
+    started=time.monotonic()
+    try:
+        while time.monotonic()-started<1.4:
+            stamp=node.get_clock().now().to_msg()
+            measured=(heights[-1] if heights else initial_height)-.002
+            hp.publish(Float32(data=measured))
+            od.header.stamp=stamp;od.pose.pose.position.z=measured+.0322;op.publish(od)
+            h=Header();h.frame_id='world';h.stamp=stamp
+            cloud=point_cloud2.create_cloud_xyz32(h,[]);mp.publish(cloud);cp.publish(cloud)
+            rclpy.spin_once(node,timeout_sec=.015)
+        assert len(heights)>20
+        assert min(heights)>initial_height-.006, 'Idle must hold one captured reference, not command the latest sagging FK every tick'
+        assert max(heights)<initial_height+.006
+    finally:
+        process.terminate()
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:process.kill();process.wait()
+        node.destroy_node();rclpy.shutdown()
+
+
+def test_terminal_posture_recovers_under_clearance_before_reporting_completion():
+    from geometry_msgs.msg import PoseStamped
+    from std_msgs.msg import Header, Float32
+    from sensor_msgs_py import point_cloud2
+    from rclpy.qos import QoSProfile, DurabilityPolicy
+    rclpy.init();node=Node('terminal_posture_test');heights=[];states=[]
+    exe=os.path.join(get_package_prefix('haven_planner'),'lib','haven_planner','closed_loop_controller')
+    process=subprocess.Popen([exe,'--ros-args','-p','height_safety_enabled:=true','-p','max_vy:=0.0',
+        '-p','terminal_stop_enabled:=true','-p','static_prior_required:=false',
+        '-r','leg_height_cmd:=/test_terminal_posture/height','-r','cmd_vel:=/test_terminal_posture/cmd'])
+    node.create_subscription(Float32,'/test_terminal_posture/height',lambda m:heights.append(m.data),10)
+    node.create_subscription(String,'/height_control/state',lambda m:states.append(m.data),10)
+    op=node.create_publisher(Odometry,'/body_pose',10);hp=node.create_publisher(Float32,'/robot/leg_height',10)
+    mp=node.create_publisher(PointCloud2,'/grid_map/occupancy',10);cp=node.create_publisher(PointCloud2,'/cloud',10)
+    sp=node.create_publisher(Bspline,'/planning/bspline',10)
+    gp=node.create_publisher(PoseStamped,'/planning/task_goal',QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    actual=.18
+    def pump(seconds):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            stamp=node.get_clock().now().to_msg();od=Odometry();od.header.frame_id='world';od.header.stamp=stamp
+            od.pose.pose.orientation.w=1.;od.pose.pose.position.z=actual+.0322;op.publish(od);hp.publish(Float32(data=actual))
+            h=Header();h.frame_id='world';h.stamp=stamp
+            cloud=point_cloud2.create_cloud_xyz32(h,[]);mp.publish(cloud);cp.publish(cloud)
+            rclpy.spin_once(node,timeout_sec=.01)
+    try:
+        pump(.7)
+        goal=PoseStamped();goal.header.frame_id='world';goal.header.stamp=node.get_clock().now().to_msg();goal.pose.position.x=.05;goal.pose.orientation.w=1.;gp.publish(goal)
+        spline=Bspline();spline.order=3;spline.traj_id=1
+        spline.pos_pts=([Point(x=0.,y=0.,z=.2122) for _ in range(3)]+
+                        [Point(x=.025,y=0.,z=.2822)]+
+                        [Point(x=.05,y=0.,z=.3522) for _ in range(3)])
+        spline.knots=[float(i-3)*.4 for i in range(len(spline.pos_pts)+4)];sp.publish(spline)
+        states.clear();pump(2.)
+        assert heights[-1]>.31, 'Planar braking must permit a checked upward posture recovery'
+        assert 'GOAL_BRAKING' in states and 'GOAL_REACHED' not in states, 'Completion must wait for measured posture'
+        actual=.316;states.clear();pump(.9)
+        assert 'GOAL_REACHED' in states
+    finally:
+        process.terminate()
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:process.kill();process.wait()
+        node.destroy_node();rclpy.shutdown()

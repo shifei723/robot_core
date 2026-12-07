@@ -1,0 +1,183 @@
+{
+  "baseline_commit": "f0c1abe",
+  "raw_root": "output/navigation_smoothness_20261207_192000",
+  "baseline": {
+    "run": "output/full_sensor_pipeline_20261207_183000/navigation",
+    "completed": true,
+    "goal_to_arrival_s": 20.049999999,
+    "maximum_actual_forward_speed_mps": 0.4950761697891933,
+    "actual_yaw_range_deg": [
+      -10.736043532615325,
+      7.764555931815888
+    ],
+    "initialization_height_command_span_m": 0.015998138271328455,
+    "initialization_actual_height_span_m": 0.016534754082408676,
+    "idle_height_command_span_m": 0.10458610177040101,
+    "minimum_actual_leg_height_m": 0.17505087535888633,
+    "final_actual_leg_height_m": 0.30808042132959024,
+    "final_actual_speed_mps": -0.006668833308535679,
+    "contact_samples": 0,
+    "truth_subscribers": [],
+    "independent_navigation_passed": true,
+    "physical_goal_error_m": 0.1202206657727018
+  },
+  "final_runs": [
+    {
+      "run": "output/navigation_smoothness_20261207_192000/footprint_1",
+      "completed": true,
+      "goal_to_arrival_s": 19.743999999000003,
+      "maximum_actual_forward_speed_mps": 0.37538353617776477,
+      "actual_yaw_range_deg": [
+        -9.731154512932441,
+        6.8629099279506045
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.0027136278152465887,
+      "minimum_actual_leg_height_m": 0.15286464476783512,
+      "final_actual_leg_height_m": 0.31709454168666773,
+      "final_actual_speed_mps": -0.01091220322148197,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.07989567343722738,
+      "max_planned_lateral_deviation_m": 0.20868172503174223,
+      "body_yaw_travel_deg": 40.360798707046044,
+      "aligned_vio_xy_rmse_m": 0.08318463662368834,
+      "planning_mean_ms": 549.1298888888889,
+      "planning_max_ms": 1301.105
+    },
+    {
+      "run": "output/navigation_smoothness_20261207_192000/footprint_2",
+      "completed": true,
+      "goal_to_arrival_s": 19.531999999,
+      "maximum_actual_forward_speed_mps": 0.3603655996803615,
+      "actual_yaw_range_deg": [
+        -2.10569083835817,
+        6.862909975886594
+      ],
+      "initialization_height_command_span_m": 0.0,
+      "initialization_actual_height_span_m": 1.5568976471258544e-05,
+      "idle_height_command_span_m": 0.003071613311767585,
+      "minimum_actual_leg_height_m": 0.17126696098165575,
+      "final_actual_leg_height_m": 0.317338027110136,
+      "final_actual_speed_mps": -0.001763247612095138,
+      "contact_samples": 0,
+      "truth_subscribers": [],
+      "independent_navigation_passed": true,
+      "physical_goal_error_m": 0.10104469418685834,
+      "max_planned_lateral_deviation_m": 0.10865484436532509,
+      "body_yaw_travel_deg": 14.04392826428188,
+      "aligned_vio_xy_rmse_m": 0.1604963763511008,
+      "planning_mean_ms": 299.3575,
+      "planning_max_ms": 1326.647
+    }
+  ],
+  "component_before": {
+    "policy": "legacy",
+    "controller_source": "output/navigation_smoothness_20261207_192000/baseline_controller",
+    "cases": [
+      {
+        "start_height_m": 0.18,
+        "forward_peak_mps": 0.4808246589716539,
+        "forward_steady_mean_mps": 0.3061448709021783,
+        "reverse_peak_mps": -0.32248069601929374,
+        "height_change_peak_mps": 0.4519005542689362,
+        "final_speed_mps": 0.010910517133063331,
+        "max_abs_pitch_deg": 9.525600032669406,
+        "min_actual_leg_height_m": 0.15678161687668596,
+        "wheel_body_velocity_rmse_mps": 0.021922779764429058,
+        "stable": true,
+        "tracking_bounds_passed": false
+      },
+      {
+        "start_height_m": 0.25,
+        "forward_peak_mps": 0.4482387215075937,
+        "forward_steady_mean_mps": 0.3358557206320045,
+        "reverse_peak_mps": -0.29732254768047095,
+        "height_change_peak_mps": 0.4468806485900031,
+        "final_speed_mps": 0.01095931996031725,
+        "max_abs_pitch_deg": 8.221994677360499,
+        "min_actual_leg_height_m": 0.15678151894212775,
+        "wheel_body_velocity_rmse_mps": 0.020279269050248898,
+        "stable": true,
+        "tracking_bounds_passed": false
+      },
+      {
+        "start_height_m": 0.32,
+        "forward_peak_mps": 0.43709630741183153,
+        "forward_steady_mean_mps": 0.37081297678602226,
+        "reverse_peak_mps": -0.28962381191064945,
+        "height_change_peak_mps": 0.4560487518101971,
+        "final_speed_mps": 0.010937490528063797,
+        "max_abs_pitch_deg": 8.059620791298332,
+        "min_actual_leg_height_m": 0.15678178690694727,
+        "wheel_body_velocity_rmse_mps": 0.019616006535863262,
+        "stable": true,
+        "tracking_bounds_passed": false
+      }
+    ],
+    "control_feedback": "IMU and joint/wheel encoders only",
+    "truth_usage": "Offline metrics only",
+    "scope": "Open-plane component protocol; not a navigation success rate."
+  },
+  "component_after": {
+    "policy": "acceleration-limited reference + separated integral + sign-aware stop capture",
+    "controller_source": "/repo/experiments/sensor_navigation/dynamics",
+    "cases": [
+      {
+        "start_height_m": 0.18,
+        "forward_peak_mps": 0.35620475213689773,
+        "forward_steady_mean_mps": 0.31324564864161636,
+        "reverse_peak_mps": -0.2396435640947301,
+        "height_change_peak_mps": 0.3290720819257669,
+        "final_speed_mps": -0.004469712441725152,
+        "max_abs_pitch_deg": 5.752997553084861,
+        "min_actual_leg_height_m": 0.15677895999437436,
+        "wheel_body_velocity_rmse_mps": 0.013199540911471363,
+        "stable": true,
+        "tracking_bounds_passed": true
+      },
+      {
+        "start_height_m": 0.25,
+        "forward_peak_mps": 0.33396918043252133,
+        "forward_steady_mean_mps": 0.3187864392830945,
+        "reverse_peak_mps": -0.23366728967063333,
+        "height_change_peak_mps": 0.3313603595083562,
+        "final_speed_mps": -0.004466362991657908,
+        "max_abs_pitch_deg": 5.5372232225396445,
+        "min_actual_leg_height_m": 0.15677876335183938,
+        "wheel_body_velocity_rmse_mps": 0.011241083443842259,
+        "stable": true,
+        "tracking_bounds_passed": true
+      },
+      {
+        "start_height_m": 0.32,
+        "forward_peak_mps": 0.32196257678766294,
+        "forward_steady_mean_mps": 0.3198676413874453,
+        "reverse_peak_mps": -0.23629047458798583,
+        "height_change_peak_mps": 0.3343139500146105,
+        "final_speed_mps": -0.004512446179434605,
+        "max_abs_pitch_deg": 5.399736197551848,
+        "min_actual_leg_height_m": 0.15677877882742558,
+        "wheel_body_velocity_rmse_mps": 0.010118673035727471,
+        "stable": true,
+        "tracking_bounds_passed": true
+      }
+    ],
+    "control_feedback": "IMU and joint/wheel encoders only",
+    "truth_usage": "Offline metrics only",
+    "scope": "Open-plane component protocol; not a navigation success rate."
+  },
+  "rejected_or_intermediate_runs": [
+    "frozen_map_1",
+    "frozen_map_2",
+    "accepted",
+    "height_chord_1",
+    "height_chord_2",
+    "final_1",
+    "final_2",
+    "verified_full/navigation"
+  ],
+  "truth_usage": "Offline evaluation only; no truth subscribers in final runs. Raw states and trajectories are not smoothed or modified."
+}

@@ -82,6 +82,8 @@ public:
       RCLCPP_WARN(get_logger(), "Raised leg_height_min to Slash safety floor 0.14 m");
     }
     leg_height_default_ = declare_parameter<double>("leg_height_default", 0.25);
+    if(!std::isfinite(leg_height_default_))throw std::invalid_argument("invalid default leg height");
+    last_height_cmd_=std::clamp(leg_height_default_,leg_height_min_,leg_height_max_);
     // base_link 世界高度 = 腿高 + 偏置 (轮半径 0.0922 - 高电机高 0.06)
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
 
@@ -305,6 +307,10 @@ public:
           const double h = static_cast<double>(msg->data);
           if (std::isfinite(h) && h >= 0.08 && h <= 0.45) {
             latest_leg_height_ = h;
+            if(!height_reference_initialized_ && !receive_traj_) {
+              last_height_cmd_=std::clamp(h,leg_height_min_,leg_height_max_);
+              height_reference_initialized_=true;
+            }
             latest_leg_height_time_ = now().seconds();
           }
         });
@@ -489,7 +495,7 @@ private:
     measured_yaw_rate_=msg->twist.twist.angular.z;odom_frame_=msg->header.frame_id;
     if (!odom_pos_.allFinite() || !std::isfinite(odom_yaw_) ||
         !std::isfinite(measured_forward_speed_) || !std::isfinite(measured_yaw_rate_)) { have_odom_=false; return; }
-    if (!have_odom_)
+    if (!have_odom_ && !height_reference_initialized_)
       last_height_cmd_ = (latest_leg_height_ > 0.0)
           ? std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_)
           : std::clamp(leg_height_default_, leg_height_min_, leg_height_max_);
@@ -520,7 +526,7 @@ private:
       if(spatial_active_) spatial_tracker_.v=spatial_tracker_.w=0.;
       publishExecutionFrozen(false);
       publishStop();
-      publishLegHeight(latest_leg_height_ > 0.0 ? latest_leg_height_ : leg_height_default_);
+      publishLegHeight(last_height_cmd_);
       return;
     }
     if(holdForLocalPlan())return;
@@ -776,6 +782,7 @@ private:
     last_update_time_=current;
     dt=std::clamp(dt,0.0,0.05);
     auto hold = [&](const std::string &state) {
+      height_goal_settled_=false;
       active_escape_.reset();
       spatial_tracker_.v=spatial_tracker_.w=0.;
       publishStop(); publishExecutionFrozen(true);
@@ -794,8 +801,8 @@ private:
        (!task_reference_received_ || current.seconds()-task_reference_time_>.8)) {hold("WAIT_GOAL_REFERENCE");return;}
     if (no_path_ && !task_completed_sent_) { hold("NO_PATH"); return; }
     if (!receive_traj_) {
-      if (latest_leg_height_ > 0.0)
-        last_height_cmd_ = std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_);
+      // Preserve the captured reference, not the load-deflected measurement.
+      // Replacing the command by FK on every tick integrates servo sag into a crouch.
       hold("IDLE");
       return;
     }
@@ -849,7 +856,7 @@ private:
     const bool terminal_active=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ && dynamic_mode_=="off";
     TerminalStopDecision terminal{max_vx_,false,false};
     if(terminal_active) {
-      terminal=terminal_stop_.step(current.seconds(),(task_goal_-odom_pos_.head<2>()).norm(),measured_forward_speed_,measured_yaw_rate_);
+      terminal=terminal_stop_.step(current.seconds(),(task_goal_-odom_pos_.head<2>()).norm(),measured_forward_speed_,measured_yaw_rate_,height_goal_settled_);
       if(terminal.reacquire) {
         std_msgs::msg::Bool request;request.data=true;replan_request_pub_->publish(request);
         last_replan_request_=current.seconds();
@@ -858,10 +865,10 @@ private:
       if(v>terminal.speed_cap && v>1e-6){w*=terminal.speed_cap/v;v=terminal.speed_cap;}
       if(terminal.braking){v=w=0.;frozen=true;}
     }
-    double target_z=desired.z();
+    double target_z=(terminal_active && terminal.braking)?traj_[0].evaluateDeBoorT(traj_duration_).z():desired.z();
     // Lower before the leading body edge reaches the lintel. Do not restore
     // height until the *trailing* edge has left it (current footprint cap).
-    for(double ahead=0.1;ahead<=1.0;ahead+=0.1)
+    for(double ahead=0.1;!(terminal_active && terminal.braking) && ahead<=1.0;ahead+=0.1)
       target_z=std::min(target_z,traj_[0].evaluateDeBoorT(std::min(t+ahead,traj_duration_)).z());
     // Desired spline Z was generated with a ground-reference snapshot. Preserve
     // its physical leg-height target when the current VIO/FK floor reference
@@ -883,10 +890,13 @@ private:
       target_z=std::min(target_z,cap-0.005);
     }
     target_z=std::clamp(target_z,leg_height_min_+z_off,leg_height_max_+z_off);
-    if(terminal_active && terminal.braking)target_z=std::min(target_z,last_height_cmd_+z_off);
     const double target_h=target_z-z_off;
     const double h=last_height_cmd_+std::clamp(target_h-last_height_cmd_,-height_rate_*dt,height_rate_*dt);
     publishLegHeight(h);
+    // Planar braking does not forbid a separately collision-checked posture
+    // recovery. Complete the task only after both motion and posture settle.
+    height_goal_settled_=latest_leg_height_>0. && current.seconds()-latest_leg_height_time_<.5 &&
+        std::abs(latest_leg_height_-target_h)<=height_tolerance_ && std::abs(h-target_h)<=height_tolerance_;
     std::string state=frozen ? "ALIGNING" : "TRACKING";
     if (stable_heading_) {
       if (odom_pos_.z()>target_z+height_tolerance_) lowering_=true;
@@ -1120,6 +1130,7 @@ private:
          <<",\"goal_distance\":"<<(have_task_goal_?(task_goal_-odom_pos_.head<2>()).norm():-1.)
          <<",\"odom_x\":"<<odom_pos_.x()<<",\"odom_y\":"<<odom_pos_.y()<<",\"odom_yaw\":"<<odom_yaw_
          <<",\"carrot_x\":"<<spatial.carrot.x()<<",\"carrot_y\":"<<spatial.carrot.y()
+         <<",\"carrot_extrapolated\":"<<spatial.extrapolated_carrot
          <<",\"spatial_index\":"<<spatial_tracker_.index<<",\"remaining\":"<<spatial.remaining
          <<",\"aligning\":"<<spatial_tracker_.aligning<<",\"phase\":"<<spatial.phase
          <<",\"current_ground\":"<<current_ground<<",\"trajectory_ground\":"<<traj_ground_z_<<",\"state\":\""<<state<<"\"}";
@@ -1186,6 +1197,7 @@ private:
   double leg_height_min_, leg_height_max_, leg_height_default_;
   double base_z_offset_;
   rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr leg_height_sub_;
+  bool height_reference_initialized_{false},height_goal_settled_{false};
   double latest_leg_height_{-1.0}, latest_leg_height_time_{-1.0}, traj_ground_z_{0.0};
 };
 }  // namespace haven_planner

@@ -38,7 +38,7 @@ def main():
         while rclpy.ok() and t<a.duration:
             rclpy.spin_once(node,timeout_sec=0.)
             if mode[0]=='mapping':
-                if t<3:target_v=.06*np.sin(t*2);target_w=0.;target_h=a.nominal_leg_height+.008*np.sin(t*3)
+                if t<3:target_v=.06*np.sin(t*2);target_w=0.;target_h=a.nominal_leg_height
                 elif t<21:target_v=.2;target_w=0.;target_h=a.nominal_leg_height if t<10 else .17
                 elif t<25:target_v=.15;target_w=0.;target_h=.17
                 elif t<32:target_v=0.;target_w=np.pi/7;target_h=.17
@@ -47,7 +47,7 @@ def main():
                 else:target_v=target_w=0.;target_h=a.nominal_leg_height
             elif mode[0]=='localization':
                 target_v=.065*(1-np.cos(2*t)) if t<5 else 0.;target_w=0.
-                target_h=a.nominal_leg_height+.008*np.sin(t*3) if t<5 else a.nominal_leg_height
+                target_h=a.nominal_leg_height
             elif mode[0]=='stop':
                 # Mission arrival stops planar motion only. Height remains the actual controller command.
                 target_v=target_w=0.;target_h=height[0]

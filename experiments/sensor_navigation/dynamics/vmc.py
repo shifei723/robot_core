@@ -286,6 +286,7 @@ class SpeedController:
         self.ki = 0.0
         self.kd = 0.0
         self.output_limit = 3.0   # 加速度限幅 (m/s²), 对应倾角 17.8°→ik_x≈0.08 恰好用满IK行程
+        self.integral_separation = None  # Optional velocity-error band for steady-load integration.
         self.i_limit = 1.3        # 积分限幅 (固件 Speed_Pid.iLimit = SpeedPid.limit = 1.3)
         # P项频率整形: 误差先过一阶低通再乘 kp (仿真扩展; 固件速度环跑在 50Hz, 自带等效带宽限制)
         # 低频保留高增益(响应快+慢模态阻尼足), 1.4Hz 俯仰共振处增益回落不被激起;
@@ -322,7 +323,11 @@ class SpeedController:
         # PID (固件: Speed_Pid.compute(-speedError, dt))
         error = -speed_error  # 固件取反
 
-        self._integral += error * dt
+        # Do not store a large acceleration transient as a persistent lean.
+        # Outside the optional steady-state band the proportional loop still
+        # acts; integral is retained to compensate previously learned loads.
+        if self.integral_separation is None or abs(error)<=self.integral_separation:
+            self._integral += error * dt
         self._integral = max(-self.i_limit, min(self.i_limit, self._integral))
 
         deriv = (error - self._last_error) / dt if dt > 0 else 0.0

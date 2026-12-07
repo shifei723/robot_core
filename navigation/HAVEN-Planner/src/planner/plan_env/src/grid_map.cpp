@@ -328,7 +328,7 @@ void GridMap::rebuildInflationOffsets()
         md_.inflate_offsets_.push_back(Eigen::Vector3i(x, y, z));
     }
 
-  // 天花板查询足迹: 与双圆柱同半径的圆盘偏移 (米), 查询时旋转 yaw
+  // Circular ceiling stencils stay world-aligned; yaw rotates cylinder centers only.
   md_.ceiling_offsets_.clear();
   for (int x = -inf_step_xy; x <= inf_step_xy; ++x)
     for (int y = -inf_step_xy; y <= inf_step_xy; ++y)
@@ -408,8 +408,11 @@ double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
 
     for (const auto& off : footprint)
     {
-      const double px = cx + off(0) * cos_yaw - off(1) * sin_yaw;
-      const double py = cy + off(0) * sin_yaw + off(1) * cos_yaw;
+      // A circle is yaw invariant. Rotating its discrete sampling lattice
+      // changes which map columns are visited and creates spurious changes
+      // in clearance when the robot merely turns at the same position.
+      const double px = cx + off(0);
+      const double py = cy + off(1);
 
       Eigen::Vector3i id_xy;
       posToIndex(Eigen::Vector3d(px, py, 0.0), id_xy);
