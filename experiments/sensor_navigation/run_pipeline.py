@@ -22,19 +22,24 @@ def pose(m):
  return [p.x,p.y,p.z,q.x,q.y,q.z,q.w]
 class Evidence:
  def __init__(self,node):
-  self.node=node;self.snapshots={};self.rows=[];self.counts={};self.last={};self.map_matches=[];self.frames=[];self.subs=[];self.buffer=Buffer();self.listener=TransformListener(self.buffer,node)
+  self.node=node;self.tracking_rows=[];self.snapshots={};self.rows=[];self.counts={};self.last={};self.map_matches=[];self.frames=[];self.subs=[];self.buffer=Buffer();self.listener=TransformListener(self.buffer,node)
   self.subs.append(node.create_subscription(Odometry,'/odometry_base',self.odom,200))
   for name in ['/cloud_map','/cloud_ground','/cloud_obstacles','/octomap_empty_space','/grid_map/observed_free','/dynamic_obstacles/static_prior','/grid_map/occupancy']:
    self.subs.append(node.create_subscription(PointCloud2,name,lambda m,n=name:self.cloud(m,n),(qos_profile_sensor_data if name=='/grid_map/occupancy' else QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))))
   for topic in ['/robot/leg_height','/realsense/height_above_ground']:
    self.subs.append(node.create_subscription(Float32,topic,lambda m,t=topic:self.last.update({t:float(m.data)}),20))
   self.subs.append(node.create_subscription(Info,'/info',self.info,30))
+  self.subs.append(node.create_subscription(String,'/planning/tracking_metrics',self.tracking,30))
+  self.subs.append(node.create_subscription(PoseStamped,'/planning/task_goal_reference',lambda m:self.last.update({'canonical_goal_world':[m.pose.position.x,m.pose.position.y,m.pose.position.z]}),QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
   self.subs.append(node.create_subscription(PoseStamped,'/planning/task_goal',lambda m:self.last.update({'task_goal_world':[m.pose.position.x,m.pose.position.y,m.pose.position.z]}),QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
   self.subs.append(node.create_subscription(Bspline,'/planning/bspline',lambda m:self.counts.update(bsplines=self.counts.get('bsplines',0)+1),30))
   self.subs.append(node.create_subscription(String,'/height_control/state',lambda m:self.last.update({'control_state':m.data}),30))
   self.subs.append(node.create_subscription(Twist,'/cmd_vel',lambda m:self.last.update({'cmd_vx':m.linear.x,'cmd_wz':m.angular.z}),30))
   self.subs.append(node.create_subscription(Float32,'/leg_height_cmd',lambda m:self.last.update({'leg_height_cmd':m.data}),30))
   self.subs.append(node.create_subscription(String,'/planning/status',lambda m:self.last.update({'planner_state':m.data}),30))
+ def tracking(self,m):
+  try:self.tracking_rows.append(json.loads(m.data))
+  except (ValueError,TypeError):pass
  def info(self,m):
   self.counts['rtabmap_info']=self.counts.get('rtabmap_info',0)+1
   if m.loop_closure_id>0 or m.proximity_detection_id>0:self.map_matches.append(dict(t=m.header.stamp.sec+m.header.stamp.nanosec*1e-9,loop=m.loop_closure_id,proximity=m.proximity_detection_id))
@@ -134,6 +139,7 @@ def main():
   graph=ev.graph();bad=[name for name,topics in graph.items() if any(t=='/evaluation/ground_truth' for t,_ in topics)]
   if bad:raise RuntimeError('ground truth subscription violation: '+str(bad))
   np.savez_compressed(a.output/'measured_map_snapshots.npz',**{k.strip('/').replace('/','_'):v for k,v in ev.snapshots.items()})
+  (a.output/'tracking_diagnostics.json').write_text(json.dumps(ev.tracking_rows))
   (a.output/'graph_subscriptions.json').write_text(json.dumps(graph,indent=2));(a.output/'observations.json').write_text(json.dumps(ev.rows));(a.output/'map_matches.json').write_text(json.dumps(ev.map_matches,indent=2))
   report=dict(phase=a.phase,execution_model=a.execution_model,stop_policy=a.stop_policy,navigation_started=navigation_started,goal_sent=goal_sent,estimated_arrival=arrived,aborted=aborted,counts=ev.counts,last=ev.last,pose_rows=len(ev.rows),map_matches=len(ev.map_matches),truth_subscribers=bad,completed=False)
   if a.phase=='mapping':

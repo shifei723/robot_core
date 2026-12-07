@@ -17,6 +17,7 @@
 """
 
 import math
+import copy
 
 import rclpy
 from geometry_msgs.msg import PoseStamped, Twist
@@ -24,6 +25,7 @@ from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy
 import tf2_geometry_msgs  # noqa: F401  注册 PoseStamped 的 tf2 转换支持
 from tf2_ros import Buffer, TransformListener
 
@@ -36,10 +38,27 @@ class GoalFrameBridge(Node):
         self.tf_timeout = self.declare_parameter("tf_timeout", 0.3).value
         # 里程计静默多久算失联
         self.odom_timeout = self.declare_parameter("odom_timeout", 0.5).value
-        # 相邻两帧等效速度超过此值判为发散跳变
+        # 按消息采样时间的短窗口判断异常速度，避免高频回调中的小修正被误判。
         self.max_jump_speed = self.declare_parameter("max_jump_speed", 5.0).value
+        self.jump_window = float(self.declare_parameter("jump_window", 0.1).value)
+        self.max_position_step = float(self.declare_parameter("max_position_step", 0.25).value)
+        self.jump_anchor = None
+        self.last_sample_stamp = None
         self.enable_watchdog = self.declare_parameter("enable_watchdog", True).value
 
+        self.track_goal_transform = self.declare_parameter("track_goal_transform", False).value
+        self.goal_refresh_threshold = float(self.declare_parameter("goal_refresh_threshold", 0.04).value)
+        self.goal_refresh_period = float(self.declare_parameter("goal_refresh_period", 0.25).value)
+        self.goal_replan_period = float(self.declare_parameter("goal_replan_period", 0.7).value)
+        self.active_goal = None
+        self.task_stamp = None
+        self.last_world_goal = None
+        self.last_goal_publish = -1.
+        self.task_completed = False
+        latch = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.reference_pub = self.create_publisher(PoseStamped, "planning/task_goal_reference", latch)
+        self.completed_sub = self.create_subscription(PoseStamped, "planning/task_completed", self._completed_callback, latch)
+        self.refresh_timer = self.create_timer(self.goal_refresh_period, self._refresh_goal)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
@@ -81,6 +100,15 @@ class GoalFrameBridge(Node):
                     f"目标点丢弃: 定位异常或里程计已静默 {age:.2f}s")
                 return
 
+        if self.track_goal_transform:
+            self.active_goal = copy.deepcopy(msg)
+            self.active_goal.header.frame_id = msg.header.frame_id or self.target_frame
+            self.task_stamp = self.get_clock().now().to_msg()
+            self.task_completed = False
+            self.last_world_goal = None
+            self._refresh_goal(force=True)
+            return
+
         src = msg.header.frame_id or self.target_frame
         if src == self.target_frame:
             # 规划器 rvizGoalCallback 会用 rviz_goal_height_ 覆盖目标 z, 且当传入
@@ -109,6 +137,43 @@ class GoalFrameBridge(Node):
             f"目标 {src}({msg.pose.position.x:.2f}, {msg.pose.position.y:.2f}) → "
             f"{self.target_frame}({out.pose.position.x:.2f}, {out.pose.position.y:.2f})")
 
+    def _completed_callback(self, msg):
+        if self.task_stamp is not None and msg.header.stamp == self.task_stamp:
+            self.task_completed = True
+
+    def _refresh_goal(self, force=False):
+        if not self.track_goal_transform or self.active_goal is None or self.task_completed:
+            return
+        now = self.get_clock().now()
+        if self.enable_watchdog and (self.last_odom_time is None or self.diverged or
+                (now-self.last_odom_time).nanoseconds*1e-9 > self.odom_timeout):
+            return  # Reference expires in the controller; never refresh stale evidence.
+        goal = copy.deepcopy(self.active_goal)
+        # Map coordinates persist; query the CURRENT transform, not the transform
+        # at the original click timestamp. Stamp below is a stable TASK identity.
+        goal.header.stamp.sec = 0
+        goal.header.stamp.nanosec = 0
+        try:
+            out = goal if goal.header.frame_id == self.target_frame else self.tf_buffer.transform(
+                goal, self.target_frame, timeout=Duration(seconds=0.0))
+        except Exception as exc:
+            self.get_logger().warn(f"目标参考等待最新 TF: {exc}", throttle_duration_sec=2.)
+            return
+        out.header.frame_id = self.target_frame
+        out.header.stamp = self.task_stamp
+        out.pose.position.z = 0.0  # Physical goal height is owned by height-aware planning.
+        self.reference_pub.publish(out)
+        delta = math.inf if self.last_world_goal is None else math.hypot(
+            out.pose.position.x-self.last_world_goal.pose.position.x,
+            out.pose.position.y-self.last_world_goal.pose.position.y)
+        seconds = now.nanoseconds*1e-9
+        if force or (delta >= self.goal_refresh_threshold and
+                seconds-self.last_goal_publish >= self.goal_replan_period):
+            self.goal_pub.publish(out)
+            self.last_world_goal = copy.deepcopy(out)
+            self.last_goal_publish = seconds
+            self.get_logger().info(f"任务参考更新 world=({out.pose.position.x:.3f}, {out.pose.position.y:.3f}), shift={delta:.3f}")
+
     # ---------- 发散看门狗 ----------
 
     def _odom_callback(self, msg):
@@ -120,14 +185,25 @@ class GoalFrameBridge(Node):
             self._trip("里程计出现 NaN/Inf", latch=True)
             return
 
+        sample_stamp = msg.header.stamp.sec+msg.header.stamp.nanosec*1e-9
+        if sample_stamp <= 0.:sample_stamp = now.nanoseconds*1e-9
+        if self.last_sample_stamp is not None and sample_stamp <= self.last_sample_stamp:
+            return  # Reordered/duplicate poses cannot refresh the watchdog.
         jumped = False
-        if self.last_odom_pos is not None:
-            dt = (now - self.last_odom_time).nanoseconds * 1e-9
-            if dt > 1e-6:
-                dist = math.dist(cur, self.last_odom_pos)
-                if dist / dt > self.max_jump_speed:
-                    self._trip(f"里程计瞬跳 {dist:.2f}m / {dt * 1000:.0f}ms", latch=True)
+        if self.last_odom_pos is not None and math.dist(cur,self.last_odom_pos)>self.max_position_step:
+            self._trip(f"里程计单次位置跳变超过 {self.max_position_step:.2f}m",latch=True)
+            jumped = True
+        if self.jump_anchor is None:
+            self.jump_anchor = (sample_stamp,cur)
+        else:
+            dt = sample_stamp-self.jump_anchor[0]
+            if dt >= self.jump_window:
+                dist = math.dist(cur,self.jump_anchor[1])
+                if dist/dt>self.max_jump_speed:
+                    self._trip(f"里程计窗口运动异常 {dist:.2f}m / {dt*1000:.0f}ms",latch=True)
                     jumped = True
+                self.jump_anchor = (sample_stamp,cur)
+        self.last_sample_stamp = sample_stamp
 
         self.last_odom_time = now
         self.last_odom_pos = cur

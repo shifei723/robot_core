@@ -223,11 +223,21 @@ public:
     terminal_stop_.reached_radius=declare_parameter<double>("terminal_reached_radius",.18);
     terminal_stop_.settle_duration=declare_parameter<double>("terminal_settle_duration",.5);
     terminal_stop_.validate();
-    task_goal_sub_=create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_goal",rclcpp::QoS(1).reliable().transient_local(),
-      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){
-        if(m->header.frame_id!="world" || !std::isfinite(m->pose.position.x) || !std::isfinite(m->pose.position.y))return;
-        task_goal_={m->pose.position.x,m->pose.position.y};have_task_goal_=true;terminal_stop_.reset();
-      });
+    terminal_reference_required_=declare_parameter<bool>("terminal_reference_required",false);
+    spatial_tracker_.lookahead_base=declare_parameter<double>("spatial_lookahead_base",.12);
+    spatial_tracker_.lookahead_time=declare_parameter<double>("spatial_lookahead_time",.20);
+    spatial_tracker_.heading_deadband=declare_parameter<double>("spatial_heading_deadband",0.);
+    spatial_tracker_.yaw_response_time=declare_parameter<double>("spatial_yaw_response_time",0.);
+    spatial_tracker_.yaw_acceleration=declare_parameter<double>("spatial_yaw_acceleration",2.);
+    for(double value:{spatial_tracker_.lookahead_base,spatial_tracker_.lookahead_time,spatial_tracker_.heading_deadband,spatial_tracker_.yaw_response_time,spatial_tracker_.yaw_acceleration})
+      if(!std::isfinite(value)||value<0.)throw std::invalid_argument("invalid spatial steering parameter");
+    if(spatial_tracker_.lookahead_base<=0 || spatial_tracker_.yaw_acceleration<=0)throw std::invalid_argument("zero spatial steering bound");
+    const auto goal_qos=rclcpp::QoS(1).reliable().transient_local();
+    task_completed_pub_=create_publisher<geometry_msgs::msg::PoseStamped>("planning/task_completed",goal_qos);
+    task_goal_sub_=create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_goal",goal_qos,
+      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){acceptTaskGoal(*m,false);});
+    task_reference_sub_=create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_goal_reference",goal_qos,
+      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){acceptTaskGoal(*m,true);});
     state_pub_ = create_publisher<std_msgs::msg::String>("height_control/state", 10);
     if (height_safety_enabled_) {
       planner_status_sub_ = create_subscription<std_msgs::msg::String>("planning/status", 10,
@@ -307,7 +317,12 @@ public:
 
 private:
   TerminalStop terminal_stop_;
-  bool terminal_enabled_=false,have_task_goal_=false;
+  bool terminal_enabled_=false,have_task_goal_=false,terminal_reference_required_=false;
+  bool task_reference_received_=false,task_completed_sent_=false;
+  int64_t task_id_=-1;
+  double task_reference_time_=-1.;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr task_reference_sub_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr task_completed_pub_;
   Eigen::Vector2d task_goal_=Eigen::Vector2d::Zero();
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr task_goal_sub_;
   SpatialTracker spatial_tracker_;
@@ -323,6 +338,19 @@ private:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr tracking_metrics_pub_;
   double last_tracking_report_=-1.;
   static constexpr double kMaxVYawLimit = 1.0;
+
+  void acceptTaskGoal(const geometry_msgs::msg::PoseStamped &m,bool authoritative) {
+    if(m.header.frame_id!="world" || !std::isfinite(m.pose.position.x) || !std::isfinite(m.pose.position.y))return;
+    const int64_t id=rclcpp::Time(m.header.stamp).nanoseconds();
+    if(id<task_id_ || (id==task_id_ && task_completed_sent_))return;
+    if(!authoritative && id==task_id_ && task_reference_received_)return;
+    const Eigen::Vector2d goal(m.pose.position.x,m.pose.position.y);
+    if(id!=task_id_) {
+      terminal_stop_.reset();task_completed_sent_=false;task_reference_received_=false;task_id_=id;
+    } else terminal_stop_.correctReference((goal-odom_pos_.head<2>()).norm(),(goal-task_goal_).norm());
+    task_goal_=goal;have_task_goal_=true;
+    if(authoritative){task_reference_time_=now().seconds();task_reference_received_=true;}
+  }
 
   static double normalizeAngle(double angle)
   {
@@ -762,7 +790,9 @@ private:
     if(prior_required_ && (prior_applied_stamp_<0 || current.seconds()-prior_applied_stamp_>.8)) {
       hold("WAIT_STATIC_PRIOR");return;
     }
-    if (no_path_) { hold("NO_PATH"); return; }
+    if(terminal_enabled_ && terminal_reference_required_ && have_task_goal_ && !task_completed_sent_ &&
+       (!task_reference_received_ || current.seconds()-task_reference_time_>.8)) {hold("WAIT_GOAL_REFERENCE");return;}
+    if (no_path_ && !task_completed_sent_) { hold("NO_PATH"); return; }
     if (!receive_traj_) {
       if (latest_leg_height_ > 0.0)
         last_height_cmd_ = std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_);
@@ -1064,11 +1094,27 @@ private:
       v=w=0.;spatial_tracker_.v=spatial_tracker_.w=0.;
       state=terminal.reached ? "GOAL_REACHED" : "GOAL_BRAKING";
       frozen=!terminal.reached;
-      if(terminal.reached)exec_time_=traj_duration_;
+      if(terminal.reached) {
+        exec_time_=traj_duration_;
+        if(!task_completed_sent_) {
+          geometry_msgs::msg::PoseStamped done;done.header.frame_id="world";done.header.stamp=rclcpp::Time(task_id_);
+          done.pose.position.x=odom_pos_.x();done.pose.position.y=odom_pos_.y();done.pose.position.z=odom_pos_.z();done.pose.orientation.w=1.;
+          task_completed_pub_->publish(done);task_completed_sent_=true;
+        }
+      }
       else exec_time_=std::min(exec_time_,std::max(0.,traj_duration_-.001));
       std_msgs::msg::Float64MultiArray phase;
       phase.data={double(traj_id_),exec_time_,std::max(0.,measured_forward_speed_),spatial_acc};
       execution_phase_pub_->publish(phase);
+    }
+    if(current.seconds()-last_tracking_report_>=.099) {
+      std::ostringstream log;log.precision(12);
+      log<<"{\"stamp\":"<<current.seconds()<<",\"traj_id\":"<<traj_id_<<",\"task_id\":"<<task_id_
+         <<",\"yaw_error\":"<<yaw_error<<",\"raw_w\":"<<spatial.raw_w<<",\"cmd_w\":"<<w<<",\"measured_w\":"<<measured_yaw_rate_
+         <<",\"cmd_v\":"<<v<<",\"measured_v\":"<<measured_forward_speed_<<",\"path_error\":"<<spatial.error
+         <<",\"goal_distance\":"<<(have_task_goal_?(task_goal_-odom_pos_.head<2>()).norm():-1.)
+         <<",\"current_ground\":"<<current_ground<<",\"trajectory_ground\":"<<traj_ground_z_<<",\"state\":\""<<state<<"\"}";
+      std_msgs::msg::String m;m.data=log.str();tracking_metrics_pub_->publish(m);last_tracking_report_=current.seconds();
     }
     geometry_msgs::msg::Twist command;
     command.linear.x=v; command.angular.z=w;

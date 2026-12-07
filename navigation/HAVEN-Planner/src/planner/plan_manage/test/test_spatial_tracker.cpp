@@ -52,6 +52,14 @@ int main(){
  for(int i=0;i<2000;++i){auto cmd=curved.step(pose,yaw,.01,.5,1,.5,.15);
  pose+=Eigen::Vector2d(std::cos(yaw),std::sin(yaw))*cmd.v*.01;yaw+=cmd.w*.01;max_error=std::max(max_error,cmd.error);}
  assert((pose-route.back().p.head<2>()).norm()<.16);assert(max_error<.08);
+ // The longer, filtered preview must still negotiate the same 90-degree bend.
+ SpatialTracker filtered;filtered.lookahead_base=.28;filtered.lookahead_time=.8;
+ filtered.heading_deadband=.025;filtered.yaw_response_time=.15;filtered.yaw_acceleration=1.2;
+ filtered.setPath(route);pose.setZero();yaw=0.;double filtered_error=0.;
+ for(int i=0;i<2400;++i){auto cmd=filtered.step(pose,yaw,.01,.5,1.,.5,.15);
+ pose+=Eigen::Vector2d(std::cos(yaw),std::sin(yaw))*cmd.v*.01;yaw+=cmd.w*.01;
+ filtered_error=std::max(filtered_error,cmd.error);}
+ assert((pose-route.back().p.head<2>()).norm()<.16);assert(filtered_error<.15);
  // Persistent quarter-speed risk must converge to a useful speed cap,
  // rather than repeatedly scaling retained velocity toward zero.
  double retained=0.;
@@ -64,6 +72,18 @@ int main(){
  assert(std::abs(retained-.125)<1e-12);
  SpatialCommand moving;moving.v=.3;moving.w=.6;
  auto risk_stop=limitSpatialRisk(moving,0.,.5);assert(risk_stop.v==0 && risk_stop.w==0);
+ // Compare the same straight guidance with 8 mm alternating position noise.
+ SpatialTracker short_view,long_view;long_view.lookahead_base=.28;long_view.lookahead_time=.8;
+ long_view.heading_deadband=.025;long_view.yaw_response_time=.15;long_view.yaw_acceleration=1.2;
+ short_view.setPath(path);long_view.setPath(path);short_view.v=long_view.v=.3;
+ double short_energy=0.,long_energy=0.;
+ for(int i=0;i<500;++i) {
+   Eigen::Vector2d sample(.003*i,.008*std::sin(i*.45));
+   auto a=short_view.step(sample,0.,.01,.3,1.,.5,.15);
+   auto b=long_view.step(sample,0.,.01,.3,1.,.5,.15);
+   short_energy+=a.w*a.w;long_energy+=b.w*b.w;
+ }
+ assert(long_energy<short_energy*.5);
  std::cout<<"Curved tracking maximum error="<<max_error<<" m\n";
  std::cout<<"PASS: bounded commands, retained speed on replanning, obstacle-preserving shortcuts\n";
 }

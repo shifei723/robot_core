@@ -15,6 +15,13 @@ class TerminalStop {
     if(capture_radius>=reached_radius)throw std::invalid_argument("terminal capture must be inside reached radius");
   }
   void reset(){braking_=reached_=false;quiet_since_=-1.;last_time_=-1.;}
+  void correctReference(double distance,double change) {
+    // Re-localization before completion is a target correction, not a new task.
+    // Odometry noise alone cannot release braking; completed HOLD remains latched.
+    if(!reached_ && braking_ && change>.025 && distance>reached_radius+.02) {
+      braking_=false;quiet_since_=-1.;
+    }
+  }
   TerminalStopDecision step(double now,double distance,double measured_v,double measured_w) {
     if(!std::isfinite(now)||!std::isfinite(distance)||!std::isfinite(measured_v)||!std::isfinite(measured_w))
       return {0.,true,false};

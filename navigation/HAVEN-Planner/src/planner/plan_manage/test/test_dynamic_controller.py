@@ -95,6 +95,9 @@ def test_height_unknown_reobservation_requires_fresh_inputs_and_safe_rotation(no
     exe=os.path.join(get_package_prefix('haven_planner'),'lib','haven_planner','closed_loop_controller')
     proc=subprocess.Popen([exe,'--ros-args','-p','dynamic_input:=array','-p','dynamic_prediction:=frs',
         '-p','height_safety_enabled:=true','-p','height_spatial_tracking:=true','-p','static_prior_required:=false',
+        # Height-changing geometric tracking is for a differential-drive base.
+        # The binary's generic default permits lateral motion (max_vy=0.35).
+        '-p','max_vy:=0.0',
         '-r','cmd_vel:=/test_unknown/cmd','-r','leg_height_cmd:=/test_unknown/height'])
     node.create_subscription(Twist,'/test_unknown/cmd',lambda m:commands.append((m.linear.x,m.angular.z)),10)
     node.create_subscription(String,'/height_control/state',lambda m:states.append(m.data),10)

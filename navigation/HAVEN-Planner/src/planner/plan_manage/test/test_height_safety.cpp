@@ -111,3 +111,12 @@ TEST(TerminalStop, LowSpeedEntryAvoidsAsymptoticCreep) {
  auto entry=stop.step(1.,.09,.02,.01);EXPECT_TRUE(entry.braking);EXPECT_FALSE(entry.reached);
  EXPECT_TRUE(stop.step(1.51,.09,.01,.01).reached);
 }
+
+TEST(TerminalStop, FrameCorrectionBeforeCompletionCanReacquireButCompletedHoldIsStable) {
+ haven_planner::TerminalStop stop;EXPECT_TRUE(stop.step(1.,.05,.2,0.).braking);
+ stop.correctReference(.35,.15);EXPECT_FALSE(stop.step(1.1,.35,.1,0.).braking);
+ EXPECT_TRUE(stop.step(2.,.05,0.,0.).braking);EXPECT_TRUE(stop.step(2.6,.05,0.,0.).reached);
+ stop.correctReference(.4,.2);EXPECT_TRUE(stop.step(3.,.4,0.,0.).reached);
+ haven_planner::TerminalStop noise;noise.step(1.,.05,.1,0.);noise.correctReference(.3,.01);
+ EXPECT_TRUE(noise.step(2.,.3,.05,0.).braking);
+}

@@ -120,6 +120,28 @@ namespace haven_planner
 
     status_pub_ = node_->create_publisher<std_msgs::msg::String>("planning/status", rclcpp::QoS(1).reliable().transient_local());
     task_goal_pub_=node_->create_publisher<geometry_msgs::msg::PoseStamped>("planning/task_goal",rclcpp::QoS(1).reliable().transient_local());
+    controller_terminal_confirmation_=node_->declare_parameter<bool>("fsm.controller_terminal_confirmation",false);
+    const auto task_qos=rclcpp::QoS(1).reliable().transient_local();
+    task_reference_sub_=node_->create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_goal_reference",task_qos,
+      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){
+        if(m->header.frame_id=="world" && std::isfinite(m->pose.position.x)&&std::isfinite(m->pose.position.y)) {
+          canonical_task_stamp_=rclcpp::Time(m->header.stamp).nanoseconds();canonical_goal_world_={m->pose.position.x,m->pose.position.y};
+          if(controller_terminal_confirmation_ && have_target_ && canonical_task_stamp_==task_stamp_)
+            end_pt_.head<2>()=canonical_goal_world_;
+        }
+      });
+    task_completed_sub_=node_->create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_completed",task_qos,
+      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){
+        const int64_t id=rclcpp::Time(m->header.stamp).nanoseconds();
+        if(!controller_terminal_confirmation_ || navi_mode_!=NAVI_MODE::MANUAL_TARGET || id!=task_stamp_ || m->header.frame_id!="world")return;
+        const Eigen::Vector2d goal=canonical_task_stamp_==id?canonical_goal_world_:end_pt_.head<2>().eval();
+        const Eigen::Vector2d position(m->pose.position.x,m->pose.position.y);
+        if(!position.allFinite() || (position-goal).norm()>.25)return;
+        completed_task_stamp_=id;have_target_=false;have_new_target_=false;
+        changeFSMExecState(WAIT_TARGET,"CONTROLLER_TERMINAL_CONFIRMED");
+      });
+    terminal_state_sub_=node_->create_subscription<std_msgs::msg::String>("height_control/state",10,
+      [this](std_msgs::msg::String::ConstSharedPtr m){terminal_controller_state_=m->data;terminal_controller_stamp_=node_->now().seconds();});
     bspline_pub_ = node_->create_publisher<haven_planner_msgs::msg::Bspline>("planning/bspline", 10);
     data_disp_pub_ = node_->create_publisher<haven_planner_msgs::msg::DataDisp>("planning/data_display", 100);
     self_inflation_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>(
@@ -191,12 +213,17 @@ namespace haven_planner
     if (msg->poses[0].pose.position.z < -0.1)
       return;
 
+    const int64_t incoming_task=rclcpp::Time(msg->header.stamp).nanoseconds();
+    if(controller_terminal_confirmation_ && incoming_task==completed_task_stamp_)return;
+    task_stamp_=incoming_task;
     cout << "Triggered!" << endl;
     trigger_ = true;
     init_pt_ = odom_pos_;
 
     bool success = false;
     end_pt_ << msg->poses[0].pose.position.x, msg->poses[0].pose.position.y, rviz_goal_height_;
+    if(controller_terminal_confirmation_ && canonical_task_stamp_==task_stamp_)end_pt_.head<2>()=canonical_goal_world_;
+    global_ground_z_=current_ground_z_;
     success = planner_manager_->planGlobalTraj(odom_pos_, odom_vel_, Eigen::Vector3d::Zero(), end_pt_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
 
     if (success)
@@ -220,7 +247,9 @@ namespace haven_planner
       have_target_ = true;
       have_new_target_ = true;
       geometry_msgs::msg::PoseStamped task;
-      task.header.frame_id="world";task.header.stamp=node_->now();
+      task.header.frame_id="world";
+      if(controller_terminal_confirmation_)task.header.stamp=msg->header.stamp;
+      else task.header.stamp=node_->now(); // Legacy goal publishers need not supply task IDs.
       task.pose.position.x=end_pt_.x();task.pose.position.y=end_pt_.y();task.pose.position.z=end_pt_.z();task.pose.orientation.w=1.;
       task_goal_pub_->publish(task);
 
@@ -445,12 +474,20 @@ namespace haven_planner
     if (latest_leg_height_ > 0.0 && (node_->now().seconds() - latest_leg_height_time_) < 0.5)
     {
       const double z_ground = odom_pos_(2) - (latest_leg_height_ + base_z_offset_);
+      current_ground_z_=z_ground;
       planner_manager_->setGroundOffset(z_ground);
+      if(navi_mode_==NAVI_MODE::MANUAL_TARGET && node_->get_parameter("manager.wheel_grid_trajectory").as_bool()) {
+        const double minimum=node_->get_parameter("manager.execution_height_min").as_double();
+        const double maximum=node_->get_parameter("manager.execution_height_max").as_double();
+        const double nominal=node_->get_parameter("optimization.height_nominal").as_double();
+        rviz_goal_height_=z_ground+std::clamp(nominal,minimum,maximum);
+        if(have_target_)end_pt_.z()=rviz_goal_height_;
+      }
     }
 
     if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && !rviz_height_ready_)
     {
-      rviz_goal_height_ = odom_pos_(2);
+      if(!node_->get_parameter("manager.wheel_grid_trajectory").as_bool())rviz_goal_height_ = odom_pos_(2);
       rviz_height_ready_ = true;
       RCLCPP_INFO(node_->get_logger(), "Set RViz goal height from initial body_pose z: %.3f", rviz_goal_height_);
     }
@@ -666,7 +703,11 @@ namespace haven_planner
     {
       // 轨迹已把机器人带到目标附近时，不应再把 reboundReplan 的
       // “Close to goal” 当作失败反复重试。
-      if ((end_pt_ - odom_pos_).norm() < no_replan_thresh_)
+      if(controller_terminal_confirmation_ && navi_mode_==NAVI_MODE::MANUAL_TARGET &&
+         (end_pt_.head<2>()-odom_pos_.head<2>()).norm()<.18) {
+        changeFSMExecState(EXEC_TRAJ,"AWAIT_TERMINAL_CONFIRMATION");break;
+      }
+      if (!controller_terminal_confirmation_ && (end_pt_ - odom_pos_).norm() < no_replan_thresh_)
       {
         have_target_ = false;
         changeFSMExecState(WAIT_TARGET, "GOAL_REACHED");
@@ -721,6 +762,13 @@ namespace haven_planner
       /* && (end_pt_ - pos).norm() < 0.5 */
       if (t_cur > info->duration_ - 1e-2)
       {
+        if(controller_terminal_confirmation_ && navi_mode_==NAVI_MODE::MANUAL_TARGET) {
+          const bool braking=node_->now().seconds()-terminal_controller_stamp_<.3 &&
+            (terminal_controller_state_=="GOAL_BRAKING" || terminal_controller_state_=="GOAL_REACHED");
+          if(!braking && (end_pt_.head<2>()-odom_pos_.head<2>()).norm()>.095)
+            changeFSMExecState(GEN_NEW_TRAJ,"AWAIT_TASK_STOP");
+          return;
+        }
         // A local segment ending is not proof that the robot reached its task
         // goal. Holds, truncated emergency segments and tracking lag must retain
         // the global target and request a new measured-state trajectory.
@@ -854,6 +902,7 @@ namespace haven_planner
       start_acc_.setZero();
     }
 
+    global_ground_z_=current_ground_z_;
     if (!planner_manager_->planGlobalTraj(
             start_pt_,
             start_vel_,
@@ -1083,14 +1132,21 @@ namespace haven_planner
   {
     double t;
 
+    const bool wheel=node_->get_parameter("manager.wheel_grid_trajectory").as_bool();
+    const auto normalizeTarget=[&](Eigen::Vector3d p){
+      if(wheel) p.z()=current_ground_z_+std::clamp(p.z()-global_ground_z_,
+        node_->get_parameter("manager.execution_height_min").as_double(),
+        node_->get_parameter("manager.execution_height_max").as_double());
+      return p;
+    };
     double t_step = planning_horizon_ / 20 / planner_manager_->pp_.max_vel_;
     double dist_min = 9999, dist_min_t = 0.0;
     double target_t = planner_manager_->global_data_.global_duration_;
     local_target_pt_ = end_pt_; // Also valid when the sampling loop ends exactly at duration.
     for (t = planner_manager_->global_data_.last_progress_time_; t < planner_manager_->global_data_.global_duration_; t += t_step)
     {
-      Eigen::Vector3d pos_t = planner_manager_->global_data_.getPosition(t);
-      double dist = (pos_t - start_pt_).norm();
+      Eigen::Vector3d pos_t = normalizeTarget(planner_manager_->global_data_.getPosition(t));
+      double dist = wheel?(pos_t.head<2>()-start_pt_.head<2>()).norm():(pos_t-start_pt_).norm();
 
       if (t < planner_manager_->global_data_.last_progress_time_ + 1e-5 && dist > planning_horizon_)
       {
@@ -1121,6 +1177,9 @@ namespace haven_planner
       target_t = planner_manager_->global_data_.global_duration_;
     }
 
+    if(wheel) local_target_pt_.z()=std::clamp(local_target_pt_.z(),
+      current_ground_z_+node_->get_parameter("manager.execution_height_min").as_double(),
+      current_ground_z_+node_->get_parameter("manager.execution_height_max").as_double());
     auto targetOccupancy = [&](const Eigen::Vector3d &pt) {
       return planner_manager_->grid_map_->getInflateOccupancyAdaptive(
           pt, estimateYawFromSegment(odom_pos_, pt));
@@ -1136,7 +1195,7 @@ namespace haven_planner
         double t_forward = target_t + dt;
         if (t_forward <= planner_manager_->global_data_.global_duration_)
         {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_forward);
+          Eigen::Vector3d pt = normalizeTarget(planner_manager_->global_data_.getPosition(t_forward));
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;
@@ -1149,7 +1208,7 @@ namespace haven_planner
         double t_backward = target_t - dt;
         if (t_backward >= std::max(0.0, dist_min_t))
         {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_backward);
+          Eigen::Vector3d pt = normalizeTarget(planner_manager_->global_data_.getPosition(t_backward));
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;
@@ -1182,6 +1241,7 @@ namespace haven_planner
     else
     {
       local_target_vel_ = planner_manager_->global_data_.getVelocity(target_t);
+      if(wheel)local_target_vel_.z()=0.;
       // cout << "AA" << endl;
     }
   }

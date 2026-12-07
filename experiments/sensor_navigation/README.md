@@ -238,3 +238,38 @@ python3 experiments/sensor_navigation/visualize_perception.py output/my_indoor_s
 ```
 
 新版四联 GIF 及四幅关键帧 PNG/PDF：`navigation_repeat/report/perception_height*`。首次失败组图像只截取 8–42 s 活动窗口，原始 100 s 数据完整保留，裁切窗口在提取 JSON 中标明。相机目前仍是先前的简化模拟标定，本轮没有改成 336L 工厂参数，也没有更新论文。
+
+## 定位—规划—控制参考一致性及转向抖动修复（2026-12-07）
+
+传感器动力学实验配置现在启用以下协作协议，通用节点保留旧模式默认值，尚未下发到 RDK：
+
+- `goal_frame_bridge.track_goal_transform=true`：保存用户原始地图目标，以最新 TF 更新 world 参考。参考每 0.25 s 发布，平移修正超过 0.04 m 且距上次规划目标发布至少 0.7 s 时请求重新规划，避免每次重定位都打断轨迹。
+- `planning/task_goal_reference` 的 `PoseStamped.header.stamp` **是同一任务的稳定编号，不是位姿观测时间**；控制器按接收时间检查新鲜度（0.8 s）。`planning/task_goal` 保留规划器接受的参考，同任务时优先使用桥接参考。原有话题应处于同一命名空间。
+- `fsm.controller_terminal_confirmation=true`、`terminal_stop_enabled=true`、`terminal_reference_required=true` 必须配套。控制器依据任务 XY 距离、估计线/角速度及静止保持时间完成停车，再发同任务编号的 `planning/task_completed`。规划器确认后进入 WAIT_TARGET，桥接器停止该任务的 TF 更新；小范围目标更新不再重置停车状态。完成前显著的参考校正可以释放制动、重新靠近，完成后的保持需新任务解除。
+- 变高度轮式轨迹将历史全局曲线高度先还原为相对地面量，再投影到当前 FK/里程计地面参考，并限制到执行高度区间。轮式进度采用水平距离；VIO 的 z 修正不再直接拖动水平搜索终点。当前闭环验证为手动目标模式（`fsm.navi_mode=1`）。
+- `spatial_lookahead_base=0.28 m`、`spatial_lookahead_time=0.8 s`、`spatial_heading_deadband=0.025 rad`、`spatial_yaw_response_time=0.15 s`、`spatial_yaw_acceleration=1.2 rad/s²`：减弱短前视对栅格折点/定位抖动的放大。限速、静态扫掠检查和近障停车仍执行，不用滤波绕过安全检查。
+- 里程计看门狗改用消息采样时间和 0.1 s 窗口检查异常运动，不再将高频回调中 3 cm 的估计校正误判成发散。NaN、单次超过 0.25 m 的跳变仍立即锁存停车；断流仍按接收时长检查。
+
+诊断话题 `planning/tracking_metrics` 额外记录稳定任务号、原始/输出转向、航向误差、测得速度、路径误差、目标距离和两种地面参考。日志位于 `tracking_diagnostics.json`。
+
+本地证据目录 `output/reference_yaw_navigation_20261207/`：保持同一真实传感器建图数据库与物理场景，不使用真值作为控制输入，终点误差由真值离线计算。
+
+| 运行 | 结果 | 真实终点误差 | 目标下发至到达 | 最低 FK 腿高 | 接触 |
+|---|---|---|---|---|---|
+| run1（修复看门狗之前） | 3 cm 校正被误报，锁存停车；原始失败保留 | 未到达 | — | 见原始数据 | 见原始数据 |
+| run2（完整修复） | GOAL_REACHED / WAIT_TARGET | 0.156 m | 19.38 s | 0.161 m | 0 |
+| run3（同配置重复） | GOAL_REACHED / WAIT_TARGET | 0.215 m | 22.12 s | 0.175 m | 0 |
+
+两次完成后均保持零指令，物理最终线速度约 0.0023 / 0.0043 m/s。行进指令（`cmd_vx > 0.03 m/s`）转向 RMS 为 0.110 / 0.171 rad/s，旧材质复测为 0.235 rad/s；两次均未出现 `abs(cmd_wz)>0.58 rad/s`。方向修正并未完全消失（±0.12 rad/s 门限的换向次数仍为 3）。这是独立回放的工程复核，定位轨迹不完全相同，多项修复同时应用，不作为单因素消融或统计优势。重复运行仍有 21.5 cm 的终点误差，参考一致性修复不会消除视觉定位本身的误差。模拟相机标定仍为简化配置，并非 336L 工厂标定。
+
+```bash
+# ROS 环境：目标变换刷新/任务保持、看门狗回归
+ROS_DOMAIN_ID=173 python3 experiments/sensor_navigation/test_goal_reference_ros.py -v
+# 纯离线：比较目标下发至到达期间的转向指令及物理响应
+python3 experiments/sensor_navigation/compare_reference_tracking.py \
+  output/indoor_material_navigation_20261207/navigation_repeat \
+  output/reference_yaw_navigation_20261207/run2 \
+  --output output/reference_yaw_navigation_20261207/comparison
+```
+
+四联回放：`run2/report/perception_height.gif`；真实 XML 接触动力学侧视：`run2/simulation/contact_dynamics.gif`；转向对比：`comparison/reference_yaw_comparison.png`（同目录含 PDF 和统计 JSON）。这些输出用于本地审查，未改论文。

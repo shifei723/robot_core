@@ -107,6 +107,15 @@ namespace haven_planner
     double latest_leg_height_{-1.0};
     double latest_leg_height_time_{-1.0};
     double base_z_offset_{0.0322};
+    double current_ground_z_=0.,global_ground_z_=0.;
+    int64_t task_stamp_=-1,completed_task_stamp_=-1;
+    bool controller_terminal_confirmation_=false;
+    std::string terminal_controller_state_;
+    double terminal_controller_stamp_=-1.;
+    Eigen::Vector2d canonical_goal_world_=Eigen::Vector2d::Zero();
+    int64_t canonical_task_stamp_=-1;
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr task_reference_sub_,task_completed_sub_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr terminal_state_sub_;
     rclcpp::Publisher<haven_planner_msgs::msg::Bspline>::SharedPtr bspline_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
     rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr task_goal_pub_;

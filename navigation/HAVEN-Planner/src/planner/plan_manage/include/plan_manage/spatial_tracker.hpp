@@ -14,7 +14,7 @@ inline double spatialCollisionArrival(double distance,double speed,double accele
   return speed>1e-8?distance/speed:std::numeric_limits<double>::infinity();
 }
 struct SpatialSample { Eigen::Vector3d p; double t,arc,curvature; double curvature_rate=0.; };
-struct SpatialCommand { double v=0,w=0,phase=0,remaining=0,error=0,yaw_error=0; };
+struct SpatialCommand { double v=0,w=0,phase=0,remaining=0,error=0,yaw_error=0,raw_w=0; };
 // A timing choice is a speed cap, not repeated multiplication of retained v.
 // Preserve curvature when reducing translation; scale zero stops both axes.
 inline SpatialCommand limitSpatialRisk(SpatialCommand command,double scale,double cruise) {
@@ -30,6 +30,7 @@ class SpatialTracker {
   std::vector<SpatialSample> samples;
   size_t index=0;
   double v=0,w=0;
+  double lookahead_base=.12,lookahead_time=.20,heading_deadband=0.,yaw_response_time=0.,yaw_acceleration=2.;
   Eigen::Vector2d previous_position=Eigen::Vector2d::Zero();
   bool have_position=false,aligning=false;
   void setPath(std::vector<SpatialSample> path) {samples=std::move(path);index=0;have_position=false;aligning=false;}
@@ -50,7 +51,7 @@ class SpatialTracker {
     index=nearest;
     const double remaining=samples.back().arc-samples[index].arc;
     const double goal_distance=(samples.back().p.head<2>()-position).norm();
-    const double lookahead=lookahead_scale*(.12+.20*std::abs(v));
+    const double lookahead=lookahead_scale*(lookahead_base+lookahead_time*std::abs(v));
     size_t carrot=index;
     while(carrot+1<samples.size() && samples[carrot].arc<samples[index].arc+lookahead) ++carrot;
     const Eigen::Vector2d target=samples[carrot].p.head<2>()-position;
@@ -73,9 +74,11 @@ class SpatialTracker {
     if(goal_distance<finish && remaining<finish+.1) desired=0.;
     dt=std::clamp(dt,0.,.05);
     v+=std::clamp(desired-v,-acceleration*dt,acceleration*dt);
-    const double pursuit=2*std::max(v,.12)*std::sin(error)/std::max(target.norm(),.10);
-    const double desired_w=std::clamp(std::abs(error)>1.?1.5*error:pursuit,-max_w,max_w);
-    w+=std::clamp(desired_w-w,-2.*dt,2.*dt);
+    const double steering_error=std::abs(error)<heading_deadband?0.:error;
+    const double pursuit=2*std::max(v,.12)*std::sin(steering_error)/std::max(target.norm(),.10);
+    const double raw_w=std::clamp(std::abs(error)>1.?1.5*error:pursuit,-max_w,max_w);
+    const double desired_w=w+(raw_w-w)*(yaw_response_time>0?dt/(yaw_response_time+dt):1.);
+    w+=std::clamp(desired_w-w,-yaw_acceleration*dt,yaw_acceleration*dt);out.raw_w=raw_w;
     out.v=v;out.w=w;out.phase=(goal_distance<finish && v<.02)?samples.back().t:samples[index].t;out.remaining=remaining;
     out.error=std::sqrt(best);out.yaw_error=error;
     return out;
