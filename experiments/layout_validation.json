@@ -1,0 +1,21 @@
+{
+  "scope": "目录迁移；算法、场景参数和评价阈值保持不变",
+  "pytest": {
+    "passed": 41,
+    "skipped": 1
+  },
+  "path_check": "registry 与全部新旧入口解析通过",
+  "offline_evaluation": "新旧入口相同；与迁移前结果除主机/容器绝对来源路径外一致",
+  "ros_smoke": {
+    "duration_s": 12,
+    "error": null,
+    "plans": 1,
+    "map_messages": 202,
+    "track_messages": 110,
+    "purpose": "仅验证入口、配置、场景与 ROS 数据链启动；不作为完整任务成功试验"
+  },
+  "benchmark": "保留现有 scan_planner 绑定，未重跑完整 BARN/DynaBARN",
+  "artifacts": "output/experiment_layout_check/",
+  "thesis_modified": false,
+  "render_smoke": "新路径成功加载 Slash XML 并导出记录关键帧 render_smoke.png"
+}

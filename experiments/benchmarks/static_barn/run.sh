@@ -17,7 +17,7 @@ set -eo pipefail
 mkdir -p "$HOME"
 source /opt/ros/jazzy/setup.bash
 source "$BENCH_WS/install/setup.bash"
-here=/repo/navigation/benchmarks/static_barn
+here=/repo/experiments/benchmarks/static_barn
 ros2 launch "$here/benchmark.launch.py" method:="$1" world_idx:="$2" > "$here/logs/$4/${1}_${2}_${3}_launch.log" 2>&1 &
 pid=$!
 trap '\''kill -TERM "$pid" 2>/dev/null || true;wait "$pid" || true'\'' EXIT

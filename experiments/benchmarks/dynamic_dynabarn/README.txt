@@ -1,6 +1,6 @@
 动态 DynaBARN：ROS2统一条件适配对照
 
-从robot_core根目录先运行 navigation/benchmarks/build.sh。
+从robot_core根目录先运行 experiments/benchmarks/build.sh。
 默认使用challenge协议，按BARN Challenge固定run.py的任务/终止规则评分：
 (11,0,3.14)->(-9,0)，真值距终点<=1m，移动0.1m后开始100s计时。
 控制器报告完成不提前结束；估计到达与定位偏差另外记录。
@@ -9,20 +9,20 @@
 这是适配对照，不等同于官方完整样本/物理条件或排行榜成绩。详见PROTOCOL.txt。
 
 单轮（新分组，禁止覆盖）：
-DYNA_GROUP=challenge_new navigation/benchmarks/dynamic_dynabarn/run.sh mppi 0 0
-DYNA_GROUP=challenge_new navigation/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
-DYNA_GROUP=challenge_new navigation/benchmarks/dynamic_dynabarn/run.sh frs_joint 0 0
+DYNA_GROUP=challenge_new experiments/benchmarks/dynamic_dynabarn/run.sh mppi 0 0
+DYNA_GROUP=challenge_new experiments/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
+DYNA_GROUP=challenge_new experiments/benchmarks/dynamic_dynabarn/run.sh frs_joint 0 0
 frs_joint自动配对规划器与控制器开关；不要叠加旧ActiveEscape或旧局部曲线候选。
 其他方法frs_hard、mpc_d_cbf仍支持；后者需设置BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local。
-DYNA_GROUP=challenge_suite navigation/benchmarks/dynamic_dynabarn/run_suite.sh 0
+DYNA_GROUP=challenge_suite experiments/benchmarks/dynamic_dynabarn/run_suite.sh 0
 便利套件为初相位0/7/14×MPPI/FRS-Soft/frs_joint共9轮，不能视为3张独立地图。
 
 复现此前内部条件必须显式设置DYNA_PROTOCOL=legacy：起点12m、真值0.3m、
 发目标计时120s及estimated_goal_only提前终止。历史数据保持原结果，不与challenge混算。
 
 汇总（所有重复与启动异常都保留，不按方法/初相位静默去重）：
-python3 navigation/benchmarks/dynamic_dynabarn/report.py --group challenge_new --output output/challenge_review
-python3 navigation/benchmarks/dynamic_dynabarn/plot.py --report output/challenge_review/report.json
+python3 experiments/benchmarks/dynamic_dynabarn/report.py --group challenge_new --output output/challenge_review
+python3 experiments/benchmarks/dynamic_dynabarn/plot.py --report output/challenge_review/report.json
 报告拒绝混合challenge和legacy结果，保留成功/碰撞/超时、路径、等待、净距和定位误差。
 时间平均仅用成功样本；MPPI没有同名FRS状态，不虚写求解器耗时。
 
@@ -47,4 +47,4 @@ DYNA_LOCALIZATION=velocity_imu为新默认：编码器只融合机体系vx/vy，
 DYNA_LOCALIZATION=legacy可以复现原融合配置；DYNA_PROTOCOL=legacy只选择旧评分规则，两者独立。
 MPPI平滑器正负角速度均限制在±1rad/s，线速度[-0.35,0.5]m/s。
 结果保存localization_profile、runtime_localization.yaml和传感器新鲜度；不同定位配置不得混合统计。
-建议：BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=frs_new navigation/benchmarks/dynamic_dynabarn/run.sh frs_joint 14 0
+建议：BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=frs_new experiments/benchmarks/dynamic_dynabarn/run.sh frs_joint 14 0

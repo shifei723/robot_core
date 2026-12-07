@@ -21,7 +21,7 @@ set -eo pipefail
 mkdir -p "$HOME"
 source /opt/ros/jazzy/setup.bash
 source "$BENCH_WS/install/setup.bash"
-here=/repo/navigation/benchmarks/dynamic_dynabarn
+here=/repo/experiments/benchmarks/dynamic_dynabarn
 ros2 launch dynabarn_ros2 comparison.launch.py method:="$1" motion_phase:="$2" active_escape:="$5" local_dynamic_planner:="$6" joint_rollout:="$7" protocol:="$8" localization_profile:="$9" > "$here/logs/$4/${1}_phase_${2}_trial_${3}_launch.log" 2>&1 &
 pid=$!
 trap '\''kill -TERM "$pid" 2>/dev/null || true;wait "$pid" || true'\'' EXIT

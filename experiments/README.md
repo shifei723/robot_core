@@ -1,4 +1,63 @@
-# 实验工作区
+# 导航与感知实验
 
-动态目标感知、真实 RGB-D 录包与 FRS 预测的脚本和结果索引，见 [perception_frs/README.md](perception_frs/README.md)。
-导航 benchmark 和完整导航任务保持其原模块，本次没有归并其统计口径。
+本目录统一管理场景、启动脚本、评测、绘图和实验记录。算法、实机控制和正式 ROS 包仍在
+`navigation/`、`perception/`；实验脚本调用它们，不复制规划器实现。
+
+## 目录与入口
+
+| 目录 | 内容 | 常用入口 |
+| --- | --- | --- |
+| `benchmarks/static_barn/` | 静态 BARN、MPPI 对照 | `run.sh method world trial` |
+| `benchmarks/dynamic_dynabarn/` | DynaBARN、多动态目标对照 | `run.sh method phase trial` |
+| `indoor_navigation/` | 室内转弯、动态避障、降身回升完整任务 | `run_indoor_full_speed.sh` |
+| `height_adaptation/` | 运动学低横梁、高度控制专项 | `validate_height_navigation.py` |
+| `sensor_navigation/` | 双目/IMU、VINS、RTAB-Map、MuJoCo 闭环及其高度对照 | `run.sh`、`run_height_suite.py` |
+| `dynamic_navigation/` | FRS 交互、失观与软硬约束对照、历史绘图 | `validate_dynamic_navigation.py` |
+| `perception_frs/` | 实拍 RGB-D 录包、感知回放、FRS 验证 | `run.py` |
+| `common/` | 公共路径、射线仿真、指标和渲染工具 | `validate_geometric_pipeline.py` |
+
+BARN 与 DynaBARN 共用 `benchmarks/` 下的 Docker、构建工作空间，避免重复维护环境。
+此次只调整目录和路径，保留其已有 `scan_planner` ROS 包绑定及参数；室内和传感器链路使用
+`HAVEN-Planner`。目录整理不等于重新运行基准，也不将旧基准结果标作最新 HAVEN 结果。
+
+在仓库根目录执行：
+
+```bash
+python3 experiments/run.py list
+python3 experiments/run.py check
+# 查看实际命令，不启动服务：
+python3 experiments/run.py run --dry-run indoor -- full 0.22 output/indoor_retest/new_run
+```
+
+运行前按模块 README 准备 ROS overlay 或 Docker。统一入口仅转发参数，不自动构建环境，
+不停止已有服务，不改变方法、场景或评价协议。
+
+```bash
+# 原室内协议：理想位姿、射线深度、运动学执行，最低腿高 0.14 m。
+python3 experiments/run.py run indoor -- full 0.22 output/indoor_retest/new_run
+python3 experiments/indoor_navigation/report_indoor_navigation.py \
+  output/indoor_retest/new_run --output output/indoor_retest/evaluation.json
+python3 experiments/indoor_navigation/render_indoor_preview.py \
+  output/indoor_retest/new_run --output output/indoor_retest/preview
+
+# 基准需要其专用 Docker 环境；只在需要时构建。
+python3 experiments/run.py run barn-build
+BARN_RUN_SET=my_new_run python3 experiments/run.py run barn -- slash 0 0
+DYNA_GROUP=my_new_run python3 experiments/run.py run dynabarn -- frs_joint 0 0
+```
+
+## 数据与版本
+
+- 原始录包、地图继续放 `data/`；新的导航结果优先放 `output/<实验>/<新运行名>/`。
+- 为兼容冻结基准协议，BARN 原有 `results/`、`logs/` 随目录整体迁移，路径不另行拆分。
+- `records/` 和 `benchmarks/reference_results/` 保留历史指标与版本记录；不改写原始数据。
+- 本次迁移不移动根目录 `output/` 和 `data/`，不修改论文；大体积数据不纳入此次代码整理。
+- 原 `navigation/HAVEN-Planner/tools/` 和 `navigation/benchmarks/` 为相对符号链接兼容入口。
+  旧命令可继续执行，新代码应引用本目录；复制部署时需保留符号链接（如 `rsync -a`）。
+- 文件映射见 `migration_manifest.json`，可用 `run.py check` 核验链接和入口。
+
+## 修改约定
+
+场景参数与评价阈值按各模块的协议保存，算法改动仍在正式 ROS 包完成。
+结果记录代码提交、参数、输入数据版本和原始指标；运动学、接触动力学与真机结果分别报告。
+新增公共功能放 `common/`，模块内的专用功能留在对应实验目录。

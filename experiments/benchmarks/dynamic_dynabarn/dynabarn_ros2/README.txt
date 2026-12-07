@@ -4,7 +4,7 @@ DynaBARN ROS 2 Jazzy / Gazebo Harmonic 包
 0.5 m半径与1 m高度。原轨迹通过只读ELF常量提取，不加载执行旧Classic插件。
 其他地图需提供原world和插件另行转换，本包未包含完整60场景。
 
-本包由 robot_core/navigation/benchmarks/build.sh 构建，运行和对比请使用
+本包由 robot_core/experiments/benchmarks/build.sh 构建，运行和对比请使用
 上一级目录run.sh、run_suite.sh，详见上级README.txt。
 算法只链接到robot_core/navigation/scan_planner，避免私有算法副本。
 传感器输出与目标跟踪来自真实模拟激光，真值只供独立评价器。

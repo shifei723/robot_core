@@ -19,12 +19,12 @@ UNKNOWN保持固定，不继续运动外推。静态OccupancyGrid按方向分割
 exceed_ob原样保留，active_mask记录参与CBF约束的对象；跳过对象不应误说成已被CBF保护。
 
 隔离镜像（不修改原barn-jazzy:local或宿主机Python）：
-docker build --network host -t barn-jazzy-mpc-d-cbf:local -f navigation/benchmarks/dynamic_dynabarn/mpc_d_cbf/Dockerfile .
-BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local navigation/benchmarks/build.sh
+docker build --network host -t barn-jazzy-mpc-d-cbf:local -f experiments/benchmarks/dynamic_dynabarn/mpc_d_cbf/Dockerfile .
+BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local experiments/benchmarks/build.sh
 单轮（新分组，禁止覆盖）：
-BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=my_mpc_run navigation/benchmarks/dynamic_dynabarn/run.sh mpc_d_cbf 0 0
+BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=my_mpc_run experiments/benchmarks/dynamic_dynabarn/run.sh mpc_d_cbf 0 0
 相同镜像基线：
-BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=my_frs_run DYNA_ACTIVE_ESCAPE=false DYNA_LOCAL_PLANNER=false navigation/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
+BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local DYNA_GROUP=my_frs_run DYNA_ACTIVE_ESCAPE=false DYNA_LOCAL_PLANNER=false experiments/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
 不能同时启动其他规划器，旧ActiveEscape及新局部候选开关须关闭。
 
 输出mpc_decisions.json包含求解状态、接受状态、求解总耗时、active_mask、约束数量、

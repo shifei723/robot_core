@@ -1,9 +1,9 @@
 静态 BARN 基准
 
-从 robot_core 根目录先执行 navigation/benchmarks/build.sh。
-单轮：navigation/benchmarks/static_barn/run.sh 方法 地图编号 试验编号
+从 robot_core 根目录先执行 experiments/benchmarks/build.sh。
+单轮：experiments/benchmarks/static_barn/run.sh 方法 地图编号 试验编号
 方法为 slash 或 mppi；随代码提供地图0、6、12、18、36、54。
-全套：navigation/benchmarks/static_barn/run_suite.sh 起始试验编号
+全套：experiments/benchmarks/static_barn/run_suite.sh 起始试验编号
 默认结果组为 spatial_release（slash）及 spatial_mppi（mppi）。
 使用 BARN_RUN_SET=新分组 可保留额外验证，已有结果拒绝覆盖。
 
@@ -14,8 +14,8 @@
 该协议不同于旧BARN排行榜，不能将其分数直接当作官方排名。
 
 重新汇总新试验：
-  python3 navigation/benchmarks/static_barn/summarize_spatial.py
-  python3 navigation/benchmarks/static_barn/plot_spatial_report.py
+  python3 experiments/benchmarks/static_barn/summarize_spatial.py
+  python3 experiments/benchmarks/static_barn/plot_spatial_report.py
 需宿主机numpy/scipy/matplotlib，或在相同Docker环境内执行。
 分析器读取默认结果组；早期开发组若不存在会自动略过。未跑试验时请查看
 reference_results/历史汇总，不要将它与新 results/ 混合。

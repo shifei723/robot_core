@@ -12,22 +12,22 @@ prepare_workspace.py 在被忽略的 .workspaces/jazzy 中创建相对软链接�
 显式发现试验工作空间，不影响现有 install/ws_nav_frs 的实机导航安装。
 
 从 robot_core 根目录执行：
-  ./navigation/benchmarks/build.sh
-  ./navigation/benchmarks/static_barn/run.sh slash 0 0
-  ./navigation/benchmarks/static_barn/run.sh mppi 0 0
-  ./navigation/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
-  ./navigation/benchmarks/dynamic_dynabarn/run.sh frs_hard 0 0
-  ./navigation/benchmarks/dynamic_dynabarn/run.sh mppi 0 0
+  ./experiments/benchmarks/build.sh
+  ./experiments/benchmarks/static_barn/run.sh slash 0 0
+  ./experiments/benchmarks/static_barn/run.sh mppi 0 0
+  ./experiments/benchmarks/dynamic_dynabarn/run.sh frs_soft 0 0
+  ./experiments/benchmarks/dynamic_dynabarn/run.sh frs_hard 0 0
+  ./experiments/benchmarks/dynamic_dynabarn/run.sh mppi 0 0
 
 默认使用已存在的 barn-jazzy:local Docker 镜像。新机器可先构建：
-  docker build -t barn-jazzy:local navigation/benchmarks
+  docker build -t barn-jazzy:local experiments/benchmarks
 可通过 BENCH_IMAGE 指定等价镜像。Dockerfile 为新环境依赖入口，本机验证使用已有镜像。
 主机仅需 Docker、Python3；每次运行启动独立容器，默认无头，不要求安装ROS1或Classic。
 实验会使用CPU软件渲染，三种方法请串行执行，避免仿真资源争用。
 
 全套试验：
-  ./navigation/benchmarks/static_barn/run_suite.sh 0
-  ./navigation/benchmarks/dynamic_dynabarn/run_suite.sh 0
+  ./experiments/benchmarks/static_barn/run_suite.sh 0
+  ./experiments/benchmarks/dynamic_dynabarn/run_suite.sh 0
 静态为3地图×3次×2方法；动态为1地图×3初相位×3方法。
 数字为起始试验编号；运行脚本拒绝覆盖已有结果。
 静态 BARN_RUN_SET、动态 DYNA_GROUP 可指定新的结果分组。
