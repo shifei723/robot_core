@@ -119,6 +119,7 @@ namespace haven_planner
         });
 
     status_pub_ = node_->create_publisher<std_msgs::msg::String>("planning/status", rclcpp::QoS(1).reliable().transient_local());
+    task_goal_pub_=node_->create_publisher<geometry_msgs::msg::PoseStamped>("planning/task_goal",rclcpp::QoS(1).reliable().transient_local());
     bspline_pub_ = node_->create_publisher<haven_planner_msgs::msg::Bspline>("planning/bspline", 10);
     data_disp_pub_ = node_->create_publisher<haven_planner_msgs::msg::DataDisp>("planning/data_display", 100);
     self_inflation_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>(
@@ -218,6 +219,10 @@ namespace haven_planner
       end_vel_.setZero();
       have_target_ = true;
       have_new_target_ = true;
+      geometry_msgs::msg::PoseStamped task;
+      task.header.frame_id="world";task.header.stamp=node_->now();
+      task.pose.position.x=end_pt_.x();task.pose.position.y=end_pt_.y();task.pose.position.z=end_pt_.z();task.pose.orientation.w=1.;
+      task_goal_pub_->publish(task);
 
       /*** FSM ***/
       if (exec_state_ == WAIT_TARGET)

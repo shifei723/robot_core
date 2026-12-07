@@ -29,6 +29,7 @@ class Evidence:
   for topic in ['/robot/leg_height','/realsense/height_above_ground']:
    self.subs.append(node.create_subscription(Float32,topic,lambda m,t=topic:self.last.update({t:float(m.data)}),20))
   self.subs.append(node.create_subscription(Info,'/info',self.info,30))
+  self.subs.append(node.create_subscription(PoseStamped,'/planning/task_goal',lambda m:self.last.update({'task_goal_world':[m.pose.position.x,m.pose.position.y,m.pose.position.z]}),QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
   self.subs.append(node.create_subscription(Bspline,'/planning/bspline',lambda m:self.counts.update(bsplines=self.counts.get('bsplines',0)+1),30))
   self.subs.append(node.create_subscription(String,'/height_control/state',lambda m:self.last.update({'control_state':m.data}),30))
   self.subs.append(node.create_subscription(Twist,'/cmd_vel',lambda m:self.last.update({'cmd_vx':m.linear.x,'cmd_wz':m.angular.z}),30))
@@ -46,7 +47,7 @@ class Evidence:
  def odom(self,m):
   t=m.header.stamp.sec+m.header.stamp.nanosec*1e-9;self.counts['odometry_base']=self.counts.get('odometry_base',0)+1
   if self.rows and t-self.rows[-1]['t']<.049:return
-  row=dict(t=t,world_pose=pose(m),**self.last)
+  row=dict(t=t,world_pose=pose(m),world_velocity=[m.twist.twist.linear.x,m.twist.twist.linear.y,m.twist.twist.linear.z],measured_yaw_rate=m.twist.twist.angular.z,**self.last)
   try:
    tr=self.buffer.lookup_transform('map','base_link',rclpy.time.Time());p=tr.transform.translation;q=tr.transform.rotation
    row['map_pose']=[p.x,p.y,p.z,q.x,q.y,q.z,q.w]

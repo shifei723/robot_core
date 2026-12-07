@@ -1,3 +1,4 @@
+#include "plan_manage/terminal_stop.hpp"
 #include <gtest/gtest.h>
 #include "plan_manage/height_safety.hpp"
 using haven_planner::HeightSafety;
@@ -80,4 +81,33 @@ TEST(HeightTrackingMode, HeightSafetyWithStaticSceneUsesSpatialProgress) {
  EXPECT_TRUE(useSpatialTrajectoryTracking(true,true,false,false,false,0.,0.));
  EXPECT_FALSE(useSpatialTrajectoryTracking(true,true,false,false,false,0.,.18));
  EXPECT_TRUE(useSpatialTrajectoryTracking(false,true,false,false,true,0.,0.));
+}
+
+TEST(TerminalStop, PhysicalMotionCannotBeReportedAsStoppedAndHoldSurvivesDrift) {
+ haven_planner::TerminalStop stop;stop.validate();
+ auto moving=stop.step(25.632,.0354,.306,.182);
+ EXPECT_TRUE(moving.braking);EXPECT_FALSE(moving.reached);EXPECT_EQ(moving.speed_cap,0.);
+ EXPECT_FALSE(stop.step(26.,.10,.24,.01).reached);
+ EXPECT_FALSE(stop.step(27.,.12,.01,.01).reached);
+ EXPECT_TRUE(stop.step(27.51,.12,.01,.01).reached);
+ auto drift=stop.step(28.,.24,.04,.2);EXPECT_TRUE(drift.reached);EXPECT_EQ(drift.speed_cap,0.);
+ stop.reset();auto fresh=stop.step(29.,2.,0.,0.);EXPECT_FALSE(fresh.braking);EXPECT_GT(fresh.speed_cap,.3);
+}
+TEST(TerminalStop, SettlingMustBeContinuousAndBrakingAccountsForLagAndOverspeed) {
+ haven_planner::TerminalStop stop;
+ const auto nominal=stop.step(0.,.5,0.,0.);const auto overspeed=stop.step(.1,.5,.5,0.);
+ EXPECT_LT(overspeed.speed_cap,nominal.speed_cap);
+ EXPECT_LE(nominal.speed_cap*stop.lag+nominal.speed_cap*nominal.speed_cap/(2*stop.deceleration),.5-stop.capture_radius+1e-9);
+ EXPECT_FALSE(stop.step(1.,.05,.01,.01).reached);
+ EXPECT_FALSE(stop.step(1.4,.05,.01,.2).reached);
+ EXPECT_FALSE(stop.step(1.8,.05,.01,.01).reached);
+ EXPECT_FALSE(stop.step(2.2,.05,.01,.01).reached);
+ EXPECT_TRUE(stop.step(2.31,.05,.01,.01).reached);
+ haven_planner::TerminalStop bad;bad.deceleration=0.;EXPECT_THROW(bad.validate(),std::invalid_argument);
+}
+
+TEST(TerminalStop, LowSpeedEntryAvoidsAsymptoticCreep) {
+ haven_planner::TerminalStop stop;
+ auto entry=stop.step(1.,.09,.02,.01);EXPECT_TRUE(entry.braking);EXPECT_FALSE(entry.reached);
+ EXPECT_TRUE(stop.step(1.51,.09,.01,.01).reached);
 }

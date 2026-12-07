@@ -109,6 +109,7 @@ namespace haven_planner
     double base_z_offset_{0.0322};
     rclcpp::Publisher<haven_planner_msgs::msg::Bspline>::SharedPtr bspline_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr task_goal_pub_;
     rclcpp::Publisher<haven_planner_msgs::msg::DataDisp>::SharedPtr data_disp_pub_;
     rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr self_inflation_pub_;
 

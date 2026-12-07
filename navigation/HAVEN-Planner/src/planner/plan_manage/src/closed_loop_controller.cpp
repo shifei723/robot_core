@@ -1,4 +1,6 @@
 #include "plan_manage/wheel_height_envelope.hpp"
+#include "plan_manage/terminal_stop.hpp"
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <stdexcept>
 #include <haven_planner_msgs/msg/dynamic_obstacle_array.hpp>
 #include <algorithm>
@@ -214,6 +216,18 @@ public:
     height_rate_ = declare_parameter<double>("height_command_rate", 0.08);
     height_tolerance_ = declare_parameter<double>("height_tolerance", 0.008);
     data_timeout_ = declare_parameter<double>("data_timeout", 0.8);
+    terminal_enabled_=declare_parameter<bool>("terminal_stop_enabled",false);
+    terminal_stop_.deceleration=declare_parameter<double>("terminal_deceleration",.20);
+    terminal_stop_.lag=declare_parameter<double>("terminal_response_lag",1.0);
+    terminal_stop_.capture_radius=declare_parameter<double>("terminal_capture_radius",.08);
+    terminal_stop_.reached_radius=declare_parameter<double>("terminal_reached_radius",.18);
+    terminal_stop_.settle_duration=declare_parameter<double>("terminal_settle_duration",.5);
+    terminal_stop_.validate();
+    task_goal_sub_=create_subscription<geometry_msgs::msg::PoseStamped>("planning/task_goal",rclcpp::QoS(1).reliable().transient_local(),
+      [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){
+        if(m->header.frame_id!="world" || !std::isfinite(m->pose.position.x) || !std::isfinite(m->pose.position.y))return;
+        task_goal_={m->pose.position.x,m->pose.position.y};have_task_goal_=true;terminal_stop_.reset();
+      });
     state_pub_ = create_publisher<std_msgs::msg::String>("height_control/state", 10);
     if (height_safety_enabled_) {
       planner_status_sub_ = create_subscription<std_msgs::msg::String>("planning/status", 10,
@@ -292,6 +306,10 @@ public:
   }
 
 private:
+  TerminalStop terminal_stop_;
+  bool terminal_enabled_=false,have_task_goal_=false;
+  Eigen::Vector2d task_goal_=Eigen::Vector2d::Zero();
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr task_goal_sub_;
   SpatialTracker spatial_tracker_;
   bool spatial_active_=false;
   double measured_forward_speed_=0.,measured_yaw_rate_=0.;
@@ -757,7 +775,11 @@ private:
     const double spatial_acc=get_parameter("static_acceleration_limit").as_double();
     if(spatial_active_) {
       if(!height_safety_enabled_ && current.seconds()-static_map_time_>data_timeout_) {hold("WAIT_MAP");return;}
-      spatial=spatial_tracker_.step(odom_pos_.head<2>(),odom_yaw_,dt,spatial_vmax,max_vyaw_,spatial_acc,finish_dist_);
+      const bool near_task=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ && dynamic_mode_=="off" &&
+          (task_goal_-odom_pos_.head<2>()).norm()<.6;
+      // The path tracker must not stop outside the task capture radius.
+      const double tracking_finish=near_task?std::min(finish_dist_,terminal_stop_.capture_radius):finish_dist_;
+      spatial=spatial_tracker_.step(odom_pos_.head<2>(),odom_yaw_,dt,spatial_vmax,max_vyaw_,spatial_acc,tracking_finish);
       exec_time_=spatial.phase;
     }
     const double t=std::min(exec_time_,traj_duration_);
@@ -794,6 +816,13 @@ private:
     if (!spatial_active_ && std::abs(yaw_error)>heading_error_threshold_) { v=0; frozen=true; }
     if (!spatial_active_ && error.norm()>0.12) frozen=true;
 
+    const bool terminal_active=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ && dynamic_mode_=="off";
+    TerminalStopDecision terminal{max_vx_,false,false};
+    if(terminal_active) {
+      terminal=terminal_stop_.step(current.seconds(),(task_goal_-odom_pos_.head<2>()).norm(),measured_forward_speed_,measured_yaw_rate_);
+      if(v>terminal.speed_cap && v>1e-6){w*=terminal.speed_cap/v;v=terminal.speed_cap;}
+      if(terminal.braking){v=w=0.;frozen=true;}
+    }
     double target_z=desired.z();
     // Lower before the leading body edge reaches the lintel. Do not restore
     // height until the *trailing* edge has left it (current footprint cap).
@@ -819,6 +848,7 @@ private:
       target_z=std::min(target_z,cap-0.005);
     }
     target_z=std::clamp(target_z,leg_height_min_+z_off,leg_height_max_+z_off);
+    if(terminal_active && terminal.braking)target_z=std::min(target_z,last_height_cmd_+z_off);
     const double target_h=target_z-z_off;
     const double h=last_height_cmd_+std::clamp(target_h-last_height_cmd_,-height_rate_*dt,height_rate_*dt);
     publishLegHeight(h);
@@ -841,7 +871,7 @@ private:
     const bool terminal_capture=stable_heading_ &&
         (endpoint-odom_pos_.head<2>()).norm()<std::min(0.01,finish_dist_) &&
         (endpoint-desired.head<2>()).norm()<0.03;
-    if ((t>=traj_duration_ && error.norm()<finish_dist_) || terminal_capture) {
+    if (!terminal_active && ((t>=traj_duration_ && error.norm()<finish_dist_) || terminal_capture)) {
       v=0;w=0;state="GOAL_REACHED";
       if (terminal_capture) { exec_time_=traj_duration_; frozen=false; }
     }
@@ -1028,6 +1058,16 @@ private:
       }
       std_msgs::msg::Float64MultiArray phase;
       phase.data={static_cast<double>(traj_id_),exec_time_,std::max(v,measured_forward_speed_),spatial_acc};
+      if(!(terminal_active && terminal.braking))execution_phase_pub_->publish(phase);
+    }
+    if(terminal_active && terminal.braking) {
+      v=w=0.;spatial_tracker_.v=spatial_tracker_.w=0.;
+      state=terminal.reached ? "GOAL_REACHED" : "GOAL_BRAKING";
+      frozen=!terminal.reached;
+      if(terminal.reached)exec_time_=traj_duration_;
+      else exec_time_=std::min(exec_time_,std::max(0.,traj_duration_-.001));
+      std_msgs::msg::Float64MultiArray phase;
+      phase.data={double(traj_id_),exec_time_,std::max(0.,measured_forward_speed_),spatial_acc};
       execution_phase_pub_->publish(phase);
     }
     geometry_msgs::msg::Twist command;

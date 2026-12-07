@@ -5,6 +5,13 @@ closed_loop_controller:
     static_lateral_feedback: true
     # 仅平面、差速、动态预测关闭且高度安全控制关闭时启用。
     static_spatial_tracking: true
+    # 静态变高度任务的物理制动/停稳确认；由已验证平台配置显式启用。
+    terminal_stop_enabled: false
+    terminal_deceleration: 0.20
+    terminal_response_lag: 1.0
+    terminal_capture_radius: 0.08
+    terminal_reached_radius: 0.18
+    terminal_settle_duration: 0.5
     # 平面动态轨迹使用空间进度，候选以差速运动模型预测并检查 FRS。
     frs_spatial_tracking: true
     # 可选局部避险恢复：预测等待位置有冲突时检查前进/转向候选。

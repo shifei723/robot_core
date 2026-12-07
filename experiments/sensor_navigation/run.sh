@@ -4,7 +4,7 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 EXECUTION_MODEL=${EXECUTION_MODEL:-kinematic}
 case "$EXECUTION_MODEL" in kinematic|dynamics) ;; *) echo 'EXECUTION_MODEL 必须是 kinematic 或 dynamics';exit 2;; esac
-STOP_POLICY=${STOP_POLICY:-supervised}
+if [[ "$EXECUTION_MODEL" == dynamics ]];then STOP_POLICY=${STOP_POLICY:-native};else STOP_POLICY=${STOP_POLICY:-supervised};fi
 DEFAULT_IMAGE=robot-core-sensor-navigation:jazzy
 if [[ "$EXECUTION_MODEL" == dynamics ]]; then DEFAULT_IMAGE=robot-core-sensor-navigation-dynamics:jazzy;fi
 IMAGE=${SENSOR_NAV_IMAGE:-$DEFAULT_IMAGE}

@@ -22,7 +22,7 @@ def start_navigation(procs,folder,ground_z,nominal_leg_height=.25,minimum_leg_he
  c=yaml.safe_load((base/'config/controllers.yaml').read_text())['closed_loop_controller']['ros__parameters']
  c.update({'use_sim_time':True,'max_vx':.3,'max_vyaw':.6,'height_safety_enabled':True,
   'static_prior_required':True,'body_top_offset':.34,'ceiling_margin':.03,'height_spatial_tracking':True,'odom_twist_in_world':True,
-  'leg_height_default':nominal_leg_height,'leg_height_min':minimum_leg_height,'leg_height_max':.37,'dynamic_prediction':'off','data_timeout':.8})
+  'leg_height_default':nominal_leg_height,'leg_height_min':minimum_leg_height,'leg_height_max':.37,'dynamic_prediction':'off','data_timeout':.8,'terminal_stop_enabled':True})
  pf=folder/'planner.yaml';cf=folder/'controller.yaml'
  pf.write_text(yaml.safe_dump({'haven_planner_node':{'ros__parameters':p}},sort_keys=False))
  cf.write_text(yaml.safe_dump({'closed_loop_controller':{'ros__parameters':c}},sort_keys=False))
