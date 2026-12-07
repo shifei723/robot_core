@@ -39,10 +39,10 @@ class LegHeightGUI(Node):
         self.slider_frame = ttk.Frame(master)
         self.slider_frame.pack(pady=10, padx=20, fill="x")
 
-        ttk.Label(self.slider_frame, text="0.15").grid(row=0, column=0)
+        ttk.Label(self.slider_frame, text="0.14").grid(row=0, column=0)
 
         self.slider = ttk.Scale(
-            self.slider_frame, from_=0.15, to=0.40,
+            self.slider_frame, from_=0.14, to=0.40,
             orient="horizontal", length=280,
             command=self._on_slider_change
         )
@@ -55,7 +55,7 @@ class LegHeightGUI(Node):
         btn_frame = ttk.Frame(master)
         btn_frame.pack(pady=10)
 
-        ttk.Button(btn_frame, text="最低 (0.15)", command=lambda: self._set_height(0.15)).pack(side="left", padx=5)
+        ttk.Button(btn_frame, text="最低 (0.14)", command=lambda: self._set_height(0.14)).pack(side="left", padx=5)
         ttk.Button(btn_frame, text="站立 (0.25)", command=lambda: self._set_height(0.25)).pack(side="left", padx=5)
         ttk.Button(btn_frame, text="最高 (0.40)", command=lambda: self._set_height(0.40)).pack(side="left", padx=5)
 

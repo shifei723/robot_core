@@ -121,7 +121,7 @@ namespace haven_planner
 
     /* height-adaptive parameters (HAVEN), z = base_link world height */
     double height_min_, height_max_, height_nominal_; // body height range and nominal
-    double base_height_min_{0.17}, base_height_max_{0.40}, base_height_nominal_{0.28};
+    double base_height_min_{0.1722}, base_height_max_{0.40}, base_height_nominal_{0.28};
     double ceiling_margin_;                           // vertical clearance to ceiling
     double body_top_offset_;                          // base_link -> robot top (lidar)
     double lambda_ceiling_;                           // ceiling collision weight

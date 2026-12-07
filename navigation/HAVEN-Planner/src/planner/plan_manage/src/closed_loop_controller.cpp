@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include <haven_planner_msgs/msg/dynamic_obstacle_array.hpp>
 #include <algorithm>
 #include <chrono>
@@ -65,8 +66,18 @@ public:
     max_vy_ = declare_parameter<double>("max_vy", 0.35);
     max_vyaw_ = std::min(declare_parameter<double>("max_vyaw", 1.0), kMaxVYawLimit);
     finish_dist_ = declare_parameter<double>("finish_dist", 0.15);
-    leg_height_min_ = declare_parameter<double>("leg_height_min", 0.13);
+    const double requested_height_min = declare_parameter<double>("leg_height_min", 0.14);
+    if (!std::isfinite(requested_height_min))
+      throw std::invalid_argument("leg_height_min must be finite");
+    // Slash mechanical safety floor: old parameter overrides cannot command a deeper squat.
+    leg_height_min_ = std::max(0.14, requested_height_min);
     leg_height_max_ = declare_parameter<double>("leg_height_max", 0.37);
+    if (!std::isfinite(leg_height_max_) || leg_height_max_ < leg_height_min_)
+      throw std::invalid_argument("invalid leg height limits");
+    if (requested_height_min < leg_height_min_) {
+      set_parameter(rclcpp::Parameter("leg_height_min", leg_height_min_));
+      RCLCPP_WARN(get_logger(), "Raised leg_height_min to Slash safety floor 0.14 m");
+    }
     leg_height_default_ = declare_parameter<double>("leg_height_default", 0.25);
     // base_link 世界高度 = 腿高 + 偏置 (轮半径 0.0922 - 高电机高 0.06)
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
@@ -429,7 +440,7 @@ private:
     if (!have_odom_)
       last_height_cmd_ = (latest_leg_height_ > 0.0)
           ? std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_)
-          : std::clamp(odom_pos_.z() - base_z_offset_, leg_height_min_, leg_height_max_);
+          : std::clamp(leg_height_default_, leg_height_min_, leg_height_max_);
     have_odom_ = true;
     odom_time_=now();
   }
@@ -728,7 +739,12 @@ private:
       hold("WAIT_STATIC_PRIOR");return;
     }
     if (no_path_) { hold("NO_PATH"); return; }
-    if (!receive_traj_) { hold("IDLE"); return; }
+    if (!receive_traj_) {
+      if (latest_leg_height_ > 0.0)
+        last_height_cmd_ = std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_);
+      hold("IDLE");
+      return;
+    }
 
     SpatialCommand spatial;
     const double spatial_vmax=spatialCruise();

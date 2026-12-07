@@ -344,7 +344,7 @@ namespace haven_planner
         node_->get_parameter("grid_map.allow_unverified_ceiling_clearance").as_bool();
     applyCeilingHeightReference(
         point_set, start_pt(2), local_target_pt(2), grid_map_,
-        get_height_param("optimization.height_min", 0.17) + dynamic_ground_offset_,
+        get_height_param("optimization.height_min", 0.1722) + dynamic_ground_offset_,
         get_height_param("optimization.height_max", 0.40) + dynamic_ground_offset_,
         get_height_param("optimization.body_top_offset", 0.328),
         get_height_param("optimization.ceiling_margin", 0.03),

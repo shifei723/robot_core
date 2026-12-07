@@ -26,7 +26,7 @@ THIGH = 0.15            # 大腿长度 m (L1 = L4)
 SHANK = 0.24            # 小腿长度 m (L2 = L3)
 MOTOR_SPACING = 0.085   # 电机间距 m (L5)
 POSTURE_RESTRICTIONS_X = 0.08   # 前后偏移限幅 m
-MIN_LOW = 0.13          # 最低腿高 m
+MIN_LOW = 0.14          # 最低腿高 m
 MAX_HIGH = 0.37         # 最高腿高 m
 
 # ==================== 腿高目标参数（main.py 参数段） ====================
@@ -591,7 +591,7 @@ def leg_ctrl_step(current_h: float, target_h: float,
 
 def _self_test():
     print("====== IK 数值自检 ======")
-    for h_test in [0.13, 0.20, 0.25, 0.30, 0.37]:
+    for h_test in [0.14, 0.20, 0.25, 0.30, 0.37]:
         a_r, b_r, e_r = right_ik(0.0, h_test, 0.0)
         a_l, b_l, e_l = left_ik(0.0, h_test, 0.0)
         q_lf, q_lb = firmware_to_mujoco_left(a_l, b_l)
@@ -613,11 +613,11 @@ def _self_test():
     print("==========================")
 
     # 腿高斜坡插值验证
-    h = 0.13
+    h = 0.14
     for _ in range(20):
         h = leg_height_ramp(h, 0.25, 0.02)
-    print(f"  斜坡插值: 0.13 → 0.25 目标, 20 步(0.02s)后 h={h:.4f} "
-          f"(速率0.5m/s 理论 0.13+0.5*0.4=0.33, 限幅到目标 0.25)")
+    print(f"  斜坡插值: 0.14 → 0.25 目标, 20 步(0.02s)后 h={h:.4f} "
+          f"(速率0.5m/s 理论 0.14+0.5*0.4=0.33, 限幅到目标 0.25)")
 
     # 组合入口验证 (站立, 无横滚/跳跃)
     h_new, (qlf, qlb), (qrf, qrb) = leg_ctrl_step(

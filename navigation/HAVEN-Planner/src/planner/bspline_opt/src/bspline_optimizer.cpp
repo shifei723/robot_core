@@ -23,7 +23,7 @@ namespace haven_planner
     max_acc_ = get_double("optimization.max_acc", -1.0);
 
     /* height-adaptive parameters (HAVEN) */
-    height_min_ = get_double("optimization.height_min", 0.17);
+    height_min_ = get_double("optimization.height_min", 0.1722);
     height_max_ = get_double("optimization.height_max", 0.40);
     height_nominal_ = get_double("optimization.height_nominal", 0.28);
     base_height_min_ = height_min_;

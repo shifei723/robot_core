@@ -135,6 +135,11 @@ def _setup(context):
                                   "grid_map.require_camera_info": True,
                                   "grid_map.k_depth_scaling_factor": 1000.0,
                                   "grid_map.ground_height": float(LaunchConfiguration("geometric_ground_z").perform(context))})
+    if robot_model == "slash":
+        # Minimum leg height 0.14 m + base-link geometry offset 0.0322 m.
+        planner_overrides.update({"grid_map.height_min": 0.1722,
+                                  "optimization.height_min": 0.1722,
+                                  "manager.execution_height_min": 0.1722})
     if robot_model == "slash" and not is_real:
         planner_overrides.update({
             "manager.wheel_grid_trajectory": True,
@@ -232,6 +237,8 @@ def _setup(context):
             "max_vyaw": float(LaunchConfiguration("real_max_vyaw").perform(context)),
         }]
 
+    if robot_model == "slash":
+        controller_overrides.append({"leg_height_min": 0.14})
     if robot_model == "slash" and not is_real:
         controller_overrides.append({"height_safety_enabled": True,
             "dynamic_prediction": LaunchConfiguration("dynamic_prediction").perform(context),
@@ -244,7 +251,7 @@ def _setup(context):
         if prior_enabled:
             controller_overrides.append({"max_vx":float(LaunchConfiguration("real_max_vel").perform(context)),
                 "max_vyaw":float(LaunchConfiguration("real_max_vyaw").perform(context)),
-                "heading_error_threshold":0.8,"leg_height_min":0.13,"leg_height_max":0.37,
+                "heading_error_threshold":0.8,"leg_height_min":0.14,"leg_height_max":0.37,
                 "stable_heading":True})
         if prior_enabled and prior_file:
             actions.append(Node(package="map_generator",executable="map_pub",name="navigation_prior_map",

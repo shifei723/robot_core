@@ -61,7 +61,7 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.max_ray_length", mp_.max_ray_length_, -0.1);
   load_parameter(node_, "grid_map.decay_log", mp_.decay_log_, 0.5);
 
-  load_parameter(node_, "grid_map.height_min", mp_.height_min_pass_, 0.15);
+  load_parameter(node_, "grid_map.height_min", mp_.height_min_pass_, 0.1722);
   load_parameter(node_, "grid_map.height_max", mp_.height_max_, 0.40);
   load_parameter(node_, "grid_map.ceiling_margin", mp_.ceiling_margin_, 0.03);
   load_parameter(node_, "grid_map.body_top_offset", mp_.body_top_offset_, 0.328);

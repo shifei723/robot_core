@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,8 +28,18 @@ public:
     const double publish_rate = declare_parameter<double>("publish_rate", 100.0);
     yaw_min_speed_ = declare_parameter<double>("yaw_min_speed", 0.05);
     hold_final_position_ = declare_parameter<bool>("hold_final_position", true);
-    leg_height_min_ = declare_parameter<double>("leg_height_min", 0.13);
+    const double requested_height_min = declare_parameter<double>("leg_height_min", 0.14);
+    if (!std::isfinite(requested_height_min))
+      throw std::invalid_argument("leg_height_min must be finite");
+    // Slash mechanical safety floor: old parameter overrides cannot command a deeper squat.
+    leg_height_min_ = std::max(0.14, requested_height_min);
     leg_height_max_ = declare_parameter<double>("leg_height_max", 0.37);
+    if (!std::isfinite(leg_height_max_) || leg_height_max_ < leg_height_min_)
+      throw std::invalid_argument("invalid leg height limits");
+    if (requested_height_min < leg_height_min_) {
+      set_parameter(rclcpp::Parameter("leg_height_min", leg_height_min_));
+      RCLCPP_WARN(get_logger(), "Raised leg_height_min to Slash safety floor 0.14 m");
+    }
     // base_link 世界高度 = 腿高 + 偏置 (轮半径 0.0922 - 高电机高 0.06)
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
     last_yaw_ = declare_parameter<double>("init_yaw", 0.0);
@@ -154,7 +165,7 @@ private:
   std::string child_frame_id_;
   double last_yaw_{0.0};
   double yaw_min_speed_{0.05};
-  double leg_height_min_{0.13}, leg_height_max_{0.37};
+  double leg_height_min_{0.14}, leg_height_max_{0.37};
   double base_z_offset_{0.0322};
   Eigen::Vector3d current_pos_{Eigen::Vector3d::Zero()};
   Eigen::Vector3d current_vel_{Eigen::Vector3d::Zero()};

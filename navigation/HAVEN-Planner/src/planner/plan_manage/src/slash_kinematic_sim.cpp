@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -21,8 +22,18 @@ public:
   {
     x_ = declare_parameter<double>("init_x", 0.0);
     y_ = declare_parameter<double>("init_y", 0.0);
-    leg_height_min_ = declare_parameter<double>("leg_height_min", 0.13);
+    const double requested_height_min = declare_parameter<double>("leg_height_min", 0.14);
+    if (!std::isfinite(requested_height_min))
+      throw std::invalid_argument("leg_height_min must be finite");
+    // Slash mechanical safety floor: old parameter overrides cannot command a deeper squat.
+    leg_height_min_ = std::max(0.14, requested_height_min);
     leg_height_max_ = declare_parameter<double>("leg_height_max", 0.37);
+    if (!std::isfinite(leg_height_max_) || leg_height_max_ < leg_height_min_)
+      throw std::invalid_argument("invalid leg height limits");
+    if (requested_height_min < leg_height_min_) {
+      set_parameter(rclcpp::Parameter("leg_height_min", leg_height_min_));
+      RCLCPP_WARN(get_logger(), "Raised leg_height_min to Slash safety floor 0.14 m");
+    }
     // base_link 世界高度 = 腿高 + 偏置 (轮半径 0.0922 - 高电机高 0.06)
     // 保证任意腿高下轮子都刚好贴地
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
@@ -145,7 +156,7 @@ private:
   double vx_cmd_{0.0}, vy_cmd_{0.0}, vyaw_cmd_{0.0};
   double vx_world_{0.0}, vy_world_{0.0};
   double max_vx_{0.75}, max_vy_{0.35}, max_vyaw_{1.0}, cmd_timeout_{0.3};
-  double leg_height_min_{0.13}, leg_height_max_{0.37}, leg_height_rate_{0.3};
+  double leg_height_min_{0.14}, leg_height_max_{0.37}, leg_height_rate_{0.3};
   double base_z_offset_{0.0322};
   bool publish_tf_{false};
   std::string frame_id_, child_frame_id_;

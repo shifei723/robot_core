@@ -51,7 +51,7 @@ class SlashLegController(Node):
 
         # 参数
         self.ctrl_rate = self.declare_parameter("rate", 50.0).value
-        self.target_h = self.declare_parameter("target_height", DEFAULT_HEIGHT).value
+        self.target_h = _clamp(self.declare_parameter("target_height", DEFAULT_HEIGHT).value, MIN_LOW, MAX_HIGH)
         self.ramp_rate = self.declare_parameter("ramp_rate", HEIGHT_RAMP_RATE).value
 
         # 状态
@@ -131,7 +131,8 @@ class SlashLegController(Node):
             and math.isfinite(msg.position[idx["right_wheel_joint_link"]])
         ) else 0.0
 
-        self.current_h = _clamp(h_real, MIN_LOW, MAX_HIGH)
+        # Preserve actual FK feedback below the command floor; do not hide a limit/calibration fault.
+        self.current_h = float(h_real)
         self.real_angles = (alpha_l, beta_l, alpha_r, beta_r)
         self.real_wheels = (w_l, w_r)
         self.last_robot_js_time = time.monotonic()

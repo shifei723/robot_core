@@ -16,9 +16,12 @@
      只在数值变化时发会让机器人周期性起落。
 """
 
+import math
+
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float32
 
@@ -34,8 +37,15 @@ class LegHeightToPosture(Node):
         super().__init__("leg_height_to_posture")
 
         self.rate = self.declare_parameter("rate", 20.0).value
-        self.height_min = self.declare_parameter("height_min", CHASSIS_HEIGHT_MIN).value
+        requested_min = float(self.declare_parameter("height_min", CHASSIS_HEIGHT_MIN).value)
+        if not math.isfinite(requested_min):
+            raise ValueError("height_min must be finite")
+        self.height_min = max(CHASSIS_HEIGHT_MIN, requested_min)
+        if requested_min < self.height_min:
+            self.set_parameters([Parameter("height_min", value=self.height_min)])
         self.height_max = self.declare_parameter("height_max", CHASSIS_HEIGHT_MAX).value
+        if not math.isfinite(self.height_max) or self.height_max < self.height_min:
+            raise ValueError("height_max must be finite and >= height_min")
 
         # 收到首个指令前保持 None, 不发布任何姿态,
         # 免得节点一起来就把机器人从当前姿态强行拉走
@@ -53,6 +63,9 @@ class LegHeightToPosture(Node):
 
     def _height_callback(self, msg):
         h = float(msg.data)
+        if not math.isfinite(h):
+            self.get_logger().warn("Ignored non-finite leg height command")
+            return
         clamped = min(max(h, self.height_min), self.height_max)
         if abs(clamped - h) > 1e-6 and not self.clamped_warned:
             self.get_logger().warn(

@@ -118,7 +118,8 @@ inline bool AStar::Coord2Index(const Eigen::Vector3d &pt, Eigen::Vector3i &idx) 
 	if (idx(0) < 0 || idx(0) >= POOL_SIZE_(0) || idx(1) < 0 || idx(1) >= POOL_SIZE_(1) || idx(2) < 0 || idx(2) >= POOL_SIZE_(2))
 	{
 		RCLCPP_ERROR(rclcpp::get_logger("path_searching"),
-		             "Ran out of pool, index=%d %d %d", idx(0), idx(1), idx(2));
+		             "Ran out of pool, index=%d %d %d pt=(%.3f,%.3f,%.3f) center=(%.3f,%.3f,%.3f) step=%.3f",
+		             idx(0), idx(1), idx(2), pt(0), pt(1), pt(2), center_(0), center_(1), center_(2), step_size_);
 		return false;
 	}
 

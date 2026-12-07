@@ -68,7 +68,7 @@ haven_planner_node:
 
     # 高度自适应 (HAVEN): z = base_link 世界高度 = 腿高 + 0.0322
     # body_top_offset: base_link -> 机器人顶部(雷达顶) = 0.328
-    grid_map.height_min: 0.17
+    grid_map.height_min: 0.1722
     grid_map.height_max: 0.40
     grid_map.ceiling_margin: 0.03
     grid_map.body_top_offset: 0.3400
@@ -109,7 +109,7 @@ haven_planner_node:
 
     # 高度自适应代价 (HAVEN): 轨迹 z = base_link 世界高度
     # 机器人顶部 = z + body_top_offset; 腿高 = z - 0.0322
-    optimization.height_min: 0.17
+    optimization.height_min: 0.1722
     optimization.height_max: 0.40
     optimization.height_nominal: 0.28
     optimization.ceiling_margin: 0.03

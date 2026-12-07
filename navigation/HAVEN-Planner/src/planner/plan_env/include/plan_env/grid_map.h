@@ -96,7 +96,7 @@ struct MappingParameters {
      body_top_offset_: base_link 到机器人最高点(雷达顶)的距离,
      机器人包络顶部 = base_z + body_top_offset_ */
   double height_min_pass_, height_max_, ceiling_margin_, body_top_offset_;
-  double base_height_min_pass_{0.15}, base_height_max_{0.40}, base_ground_height_{0.0};
+  double base_height_min_pass_{0.1722}, base_height_max_{0.40}, base_ground_height_{0.0};
   // 仅静态仿真可开启：允许用已识别的天花板净空穿越下方未知体素。
   bool allow_unverified_ceiling_clearance_;
 
