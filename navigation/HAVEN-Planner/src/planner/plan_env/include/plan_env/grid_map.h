@@ -203,6 +203,10 @@ public:
   inline int getOccupancy(Eigen::Vector3d pos);
   inline int getOccupancy(Eigen::Vector3i id);
   inline int getInflateOccupancy(Eigen::Vector3d pos, double yaw);
+  // Execution footprint, independent of the wider search/tracking margin.
+  // Retains unknown-column vertical inflation and conservative voxel extent.
+  int getExecutionInflateOccupancy(const Eigen::Vector3d& pos,double yaw,
+                                    double radius,double offset);
   inline int getInflateOccupancyAdaptive(const Eigen::Vector3d& pos, double yaw);
   inline bool isInWorldBound(const Eigen::Vector3d& pos) const;
   /**

@@ -1,0 +1,109 @@
+{
+  "purpose": "不起步与执行包络一致性修复的功能回归，非正式性能对比",
+  "regression_group": "haven_20261208_cached_check",
+  "based_on_commit": "96e4caade37fc1ad1fdf68004a03b28e09b5c74d",
+  "fixes": [
+    "按栅格边界检查捷径，保留原始搜索路径的高度与转角作为回退",
+    "实体执行包络与搜索跟踪余量分离；未知柱仍保留垂直膨胀检查",
+    "执行占据查询使用单次规划缓存并保持原滑动窗口裁切规则"
+  ],
+  "unchanged": [
+    "场景、速度上限、超时和到达阈值",
+    "Jackal纯二维导航，不输出腿高命令",
+    "Slash最低腿高0.14m"
+  ],
+  "core_test_groups": 13,
+  "core_test_failures": 0,
+  "static_regressions": [
+    {
+      "world": 0,
+      "status": "success",
+      "elapsed_sim_s": 28.630000000000003,
+      "startup_delay_s": 1.0700000000000003,
+      "path_length_m": 11.491490853894925,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_0_trial_0.json",
+      "result_sha256": "43aff14fae3195b06938ab9eab860210e50ffda3fe23478bbd65152e010de577",
+      "plan_count": 9,
+      "planning_median_ms": 196.053,
+      "planning_p95_ms": 252.65179999999998,
+      "planning_max_ms": 274.723
+    },
+    {
+      "world": 6,
+      "status": "success",
+      "elapsed_sim_s": 40.61,
+      "startup_delay_s": 0.8899999999999997,
+      "path_length_m": 9.898995768230295,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_6_trial_0.json",
+      "result_sha256": "100fbb1e10bad4f8ae2ad3a2acbae81501cbd84fb614a871fbdf8e8fd2d66a8a",
+      "plan_count": 7,
+      "planning_median_ms": 14.896,
+      "planning_p95_ms": 122.9921999999999,
+      "planning_max_ms": 162.933
+    },
+    {
+      "world": 12,
+      "status": "success",
+      "elapsed_sim_s": 57.55,
+      "startup_delay_s": 0.8499999999999996,
+      "path_length_m": 12.790314650692707,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_12_trial_0.json",
+      "result_sha256": "a8ba4da2f1e48c997f6fd59e26fad2c0a24945d98e7087c01264d73873aacd1f",
+      "plan_count": 18,
+      "planning_median_ms": 88.38900000000001,
+      "planning_p95_ms": 134.95445,
+      "planning_max_ms": 141.06
+    },
+    {
+      "world": 18,
+      "status": "success",
+      "elapsed_sim_s": 19.09,
+      "startup_delay_s": 0.8099999999999996,
+      "path_length_m": 9.070079938693837,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_18_trial_0.json",
+      "result_sha256": "2ae358eff305c76790ab5c0eb67a2162d541666140734f54bf5a98db3ad5532d",
+      "plan_count": 4,
+      "planning_median_ms": 82.12700000000001,
+      "planning_p95_ms": 97.475,
+      "planning_max_ms": 99.44
+    },
+    {
+      "world": 36,
+      "status": "success",
+      "elapsed_sim_s": 17.99,
+      "startup_delay_s": 0.9100000000000001,
+      "path_length_m": 8.92089576625067,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_36_trial_0.json",
+      "result_sha256": "e12c82389684e856edcf40e7fef849db2c54635803ae7c34de2e052e6b12ad36",
+      "plan_count": 4,
+      "planning_median_ms": 103.638,
+      "planning_p95_ms": 180.97299999999998,
+      "planning_max_ms": 189.325
+    },
+    {
+      "world": 54,
+      "status": "success",
+      "elapsed_sim_s": 17.99,
+      "startup_delay_s": 0.9100000000000001,
+      "path_length_m": 8.920449431284847,
+      "height_command_count": 0,
+      "result": "experiments/benchmarks/static_barn/results/haven_20261208_cached_check/slash_world_54_trial_0.json",
+      "result_sha256": "3ce3a0fa076bcaa45d5e5bc433239eeaccd8cc7b061cdaa91f833ccbc43f2341",
+      "plan_count": 4,
+      "planning_median_ms": 62.093,
+      "planning_p95_ms": 161.80664999999996,
+      "planning_max_ms": 177.432
+    }
+  ],
+  "manifest": "output/haven_unified_retest_20261208/cached_regression_manifest.json",
+  "intermediate_excluded_groups": [
+    "haven_20261208_visibility_check",
+    "haven_20261208_execution_check"
+  ],
+  "repeat_command": "BENCH_IMAGE=barn-jazzy-mpc-d-cbf:local BARN_RUN_SET=NEW_GROUP bash experiments/benchmarks/static_barn/run.sh slash WORLD TRIAL"
+}

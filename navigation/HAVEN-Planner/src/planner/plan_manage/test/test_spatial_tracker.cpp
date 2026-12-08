@@ -5,7 +5,10 @@
 #include <cassert>
 #include <iostream>
 using namespace haven_planner;
+void verifyVoxelBoundaryVisibility();
+void verifyPolylineCompaction();
 int main(){
+ verifyVoxelBoundaryVisibility();verifyPolylineCompaction();
  // Visibility primitive must work at arbitrary heading, descend from actual
  // ceiling evidence, and reject a wall rather than drive straight through it.
  for(double angle:{0.,.7,2.1}) {
@@ -210,4 +213,30 @@ int main(){
  assert(align.v==0. && align.raw_w<-.5);
  std::cout<<"Curved tracking maximum error="<<max_error<<" m\n";
  std::cout<<"PASS: bounded commands, retained speed on replanning, obstacle-preserving shortcuts\n";
+}
+
+void verifyVoxelBoundaryVisibility() {
+  const Eigen::Vector3d a(.001,.001,.25),b(.0965,.0952,.25);
+  auto free=[](const Eigen::Vector3d& p,double) {
+    return !(int(std::floor(p.x()/.05))==1 && int(std::floor(p.y()/.05))==0);
+  };
+  // A sub-millimetre occupied interval lies between regular samples, even
+  // with their midpoint subdivision. It must still invalidate visibility.
+  assert(haven_planner::gridAwareWheelSegmentFree(a,b,0.,.02,free));
+  assert(!haven_planner::gridAwareWheelSegmentFree(a,b,0.,.02,free,.05));
+  std::vector<Eigen::Vector3d> path{a,{.001,.075,.25},b};
+  auto result=haven_planner::shortcutWheelPath(path,.02,free,.05);
+  assert(result.size()>=3u);
+  for(size_t i=1;i<result.size();++i)
+    assert(haven_planner::gridAwareWheelSegmentFree(result[i-1],result[i],
+        std::atan2(result[i].y()-result[i-1].y(),result[i].x()-result[i-1].x()),.02,free,.05));
+}
+
+void verifyPolylineCompaction() {
+  std::vector<Eigen::Vector3d> raw{{0,0,.25},{0,0,.25},{.1,0,.25},{.2,0,.25},{.2,.1,.25},{.2,.1,.30}};
+  const auto compact=haven_planner::compactWheelPolyline(raw);
+  assert(compact.size()==4u);
+  assert((compact[1]-Eigen::Vector3d(.2,0,.25)).norm()<1e-12);
+  assert((compact[2]-Eigen::Vector3d(.2,.1,.25)).norm()<1e-12);
+  assert((compact.back()-raw.back()).norm()<1e-12);
 }

@@ -436,7 +436,9 @@ namespace haven_planner
         node_->get_parameter("grid_map.height_reference_tolerance").as_double());
     const bool conservative_collision=!verified &&
         !node_->get_parameter("grid_map.allow_unverified_ceiling_clearance").as_bool() &&
-        grid_map_->getInflateOccupancy(p,yaw)!=0;
+        grid_map_->getExecutionInflateOccupancy(p,yaw,
+            node_->get_parameter("manager.execution_radius").as_double(),
+            node_->get_parameter("manager.execution_offset").as_double())!=0;
     return !grid_map_->isInMap(p) ||
            (node_->get_parameter("grid_map.world_bound_enable").as_bool() && !grid_map_->isInWorldBound(p)) ||
            !height_ok || conservative_collision;
@@ -514,6 +516,10 @@ namespace haven_planner
     path.insert(path.begin(), start);
     path.push_back(goal);
     const auto raw_path=path;
+    const double voxel_resolution=grid_map_->getResolution();
+    const std::vector<double> footprint_offsets{
+      node_->get_parameter("grid_map.double_cylinder_offset").as_double(),
+      node_->get_parameter("manager.execution_offset").as_double()};
     bool planar=true;
     for(const auto &p:path) if(std::abs(p.z()-start.z())>.005) planar=false;
     if(node_->get_parameter("manager.shortcut_wheel_path").as_bool() &&
@@ -544,7 +550,7 @@ namespace haven_planner
       const auto chord=heightAwareWheelChord(start,goal,
         node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_,
         grid_map_->getResolution()*.4,grid_map_->getResolution()*.2,
-        .06/std::max(.01,pp_.max_vel_),free,&rejected,&rejection_reason);
+        .06/std::max(.01,pp_.max_vel_),free,&rejected,&rejection_reason,voxel_resolution,footprint_offsets);
       profile.mark("height_chord");
       if(chord.empty() && rejected.allFinite()) {
         RCLCPP_INFO(node_->get_logger(),"WHEEL_CHORD_REJECT reason=%d",rejection_reason);
@@ -554,11 +560,11 @@ namespace haven_planner
         path=chord;
         RCLCPP_INFO(node_->get_logger(),"WHEEL_HEIGHT_CHORD samples=%zu",path.size());
       }
-      const auto projected=projectWheelPathToChord(path,grid_map_->getResolution()*.4,free);
+      const auto projected=projectWheelPathToChord(path,grid_map_->getResolution()*.4,free,voxel_resolution,footprint_offsets);
       profile.mark("projection");
       double transverse_change=0.;
       for(size_t i=0;i<path.size();++i)transverse_change=std::max(transverse_change,(path[i]-projected[i]).head<2>().norm());
-      path=shortcutWheelPath(projected,grid_map_->getResolution()*.4,free);
+      path=shortcutWheelPath(projected,grid_map_->getResolution()*.4,free,voxel_resolution,footprint_offsets);
       profile.mark("shortcut");
       RCLCPP_INFO(node_->get_logger(),"WHEEL_GEOMETRY raw=%zu simplified=%zu projection_change=%.4f start_search_free=%d start_execution_free=%d",
         raw_path.size(),path.size(),transverse_change,
@@ -662,14 +668,24 @@ namespace haven_planner
       }
       return true;
     };
-    if(!certified(spline)) {
+    bool curve_certified=certified(spline);
+    if(!curve_certified && !dynamic_selected) {
+      // Invalid visibility shortcuts must not erase the searched corridor.
+      // Try its exact corners at the ORIGINAL height before any low fallback.
+      auto original=compactWheelPolyline(raw_path);
+      if(makeCornerPreservingWheelSpline(original,pp_.max_vel_,pp_.max_acc_,.06,spline) && certified(spline)) {
+        path=std::move(original);curve_certified=true;
+        RCLCPP_INFO(node_->get_logger(),"WHEEL_RAW_CORNER_FALLBACK: retained certified search geometry");
+      }
+    }
+    if(!curve_certified) {
       if(dynamic_selected)return false;
       // Search waypoints are safe but a smoothed height transition can cut a
       // narrow ceiling corner. Descend at the current pose, traverse low, then
       // restore at the goal. All segments and the final curve are checked.
       const double low=node_->get_parameter("manager.execution_height_min").as_double()+dynamic_ground_offset_;
       auto free=[this](const Eigen::Vector3d& p,double yaw){return !trajectoryCollision(p,yaw);};
-      auto fallback=lowWheelCorridor(raw_path,start,goal,low,grid_map_->getResolution()*.4,free);
+      auto fallback=lowWheelCorridor(raw_path,start,goal,low,grid_map_->getResolution()*.4,free,voxel_resolution,footprint_offsets);
       // Adjacent raw segments also need certification; a failed shortcut does
       // not mean its minimum-height fallback is traversable.
       for(size_t i=1;i<fallback.size();++i) {

@@ -112,3 +112,32 @@ TEST(StaticPriorGrid, PlanarSearchCannotCutBetweenOccupiedCornerNeighbours) {
   EXPECT_GT(length,(goal-start).norm()+.02)<<"Do not accept a zero-width diagonal gap";
   node.reset();rclcpp::shutdown();
 }
+
+TEST(StaticPriorGrid, ExecutionFootprintDoesNotInheritSearchTrackingMargin) {
+  rclcpp::init(0,nullptr);
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    {"grid_map.resolution",.05},{"grid_map.sliding_map_size_x",3.},
+    {"grid_map.sliding_map_size_y",3.},{"grid_map.sliding_map_size_z",2.},
+    {"grid_map.double_cylinder_radius",.459},{"grid_map.double_cylinder_offset",0.},
+    {"grid_map.obstacles_inflation_z_up",.1},{"grid_map.obstacles_inflation_z_down",.4},
+    {"grid_map.world_bound_enable",false},{"grid_map.height_min",.249},{"grid_map.height_max",.251},
+    {"grid_map.p_hit",.85},{"grid_map.p_miss",.3},{"grid_map.p_min",.12},
+    {"grid_map.p_max",.98},{"grid_map.p_occ",.8},{"grid_map.skip_pixel",2},{"grid_map.depth_filter_margin",0}
+  });
+  auto node=std::make_shared<rclcpp::Node>("execution_margin_grid_test",options);
+  GridMap map;map.initMap(node.get());
+  const Eigen::Vector3d pose(.025,.025,.25);
+  map.setOccupancy({.425,.025,.25},1);
+  EXPECT_EQ(map.getInflateOccupancy(pose,0),1);
+  EXPECT_EQ(map.getExecutionInflateOccupancy(pose,0,.334,0.),0);
+  map.setOccupancy({.325,.025,.25},1);
+  EXPECT_EQ(map.getExecutionInflateOccupancy(pose,0,.334,0.),1);
+  EXPECT_EQ(map.getExecutionInflateOccupancy(pose,0,.25,.18),1);
+  EXPECT_EQ(map.getExecutionInflateOccupancy(pose,1.57079632679,.25,.18),0);
+  map.resetBuffer();
+  // A single high lidar hit must still block the unknown wall beneath it.
+  map.setOccupancy({.125,.025,.625},1);
+  EXPECT_EQ(map.getExecutionInflateOccupancy(pose,0,.334,0.),1);
+  node.reset();rclcpp::shutdown();
+}

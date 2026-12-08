@@ -416,6 +416,54 @@ double GridMap::voxelCeilingLower(const Eigen::Vector3i& id) {
   return std::isfinite(lower)?lower:bottom;
 }
 
+int GridMap::getExecutionInflateOccupancy(const Eigen::Vector3d& pos,double yaw,
+                                           double radius,double offset) {
+  if(!pos.allFinite() || !std::isfinite(yaw) || !std::isfinite(radius) || radius<0. ||
+     !std::isfinite(offset) || offset<0. || !isInMap(pos))return -1;
+  // A free wider search cylinder is also a free execution footprint. Include
+  // both half-cell centre errors before using this sufficient certificate.
+  if(std::abs(offset-mp_.double_cylinder_offset_)<1e-12 &&
+     radius+std::sqrt(2.)*mp_.resolution_<=mp_.double_cylinder_radius_ &&
+     getInflateOccupancy(pos,yaw)==0)return 0;
+  const double extent=radius+mp_.resolution_*std::sqrt(.5);
+  Eigen::Vector3i base;posToIndex(pos,base);
+  const int down=int(std::ceil(mp_.obstacles_inflation_z_down/mp_.resolution_));
+  const int up=int(std::ceil(mp_.obstacles_inflation_z_up/mp_.resolution_));
+  for(double side:{-1.,1.}) {
+    const Eigen::Vector2d centre=pos.head<2>()+side*offset*Eigen::Vector2d(std::cos(yaw),std::sin(yaw));
+    const int x0=int(std::floor((centre.x()-extent)*mp_.resolution_inv_));
+    const int x1=int(std::floor((centre.x()+extent)*mp_.resolution_inv_));
+    const int y0=int(std::floor((centre.y()-extent)*mp_.resolution_inv_));
+    const int y1=int(std::floor((centre.y()+extent)*mp_.resolution_inv_));
+    for(int x=x0;x<=x1;++x)for(int y=y0;y<=y1;++y) {
+      const Eigen::Vector2d voxel((x+.5)*mp_.resolution_,(y+.5)*mp_.resolution_);
+      if((voxel-centre).squaredNorm()>extent*extent)continue;
+      // Separate cache namespace from ceiling scans and refined inflation.
+      // The map is immutable within a clearance batch; include the base Z
+      // cell because the vertical inflation range translates with it.
+      const Eigen::Vector3i column(x,y,base.z());
+      if(!isInMap(column))continue; // same clipped-map contract as inflation
+      const int key=2*mp_.map_voxel_num_.x()*mp_.map_voxel_num_.y()+
+          int(md_.occupancy_buffer_.size())+toAddress(column);
+      auto cached=clearance_columns_.find(key);
+      double lower=std::numeric_limits<double>::infinity();bool occupied=false;
+      if(clearance_batch_ && cached!=clearance_columns_.end()) {
+        lower=cached->second.first;occupied=cached->second.second>0.;
+      } else {
+        for(int z=base.z()-up;z<=base.z()+down;++z) {
+          const Eigen::Vector3i source(x,y,z);
+          if(!isInMap(source))continue;
+          if(md_.occupancy_buffer_[toAddress(source)]<=mp_.min_occupancy_log_ && !prior_voxels_.count(source))continue;
+          occupied=true;lower=std::min(lower,voxelCeilingLower(source));
+        }
+        if(clearance_batch_)clearance_columns_.emplace(key,std::make_pair(lower,occupied?1.:0.));
+      }
+      if(occupied && (!subvoxel_ceiling_ || pos.z()+mp_.body_top_offset_+mp_.ceiling_margin_>lower))return 1;
+    }
+  }
+  return 0;
+}
+
 double GridMap::queryCeilingHeight(const Eigen::Vector3d& pos, double yaw,
                                    bool* clearance_verified, double radius, double offset)
 {
