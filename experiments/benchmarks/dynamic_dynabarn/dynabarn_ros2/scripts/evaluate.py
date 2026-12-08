@@ -11,7 +11,7 @@ from rclpy.time import Time
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool,Float32
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer,TransformListener
 from ros_gz_interfaces.srv import ControlWorld,SetEntityPose
@@ -22,6 +22,8 @@ def yaw(q):return math.atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z))
 class Eval(Node):
  def __init__(self,a):
   super().__init__('dynabarn_evaluation',automatically_declare_parameters_from_overrides=True)
+  self.height_command_count=0
+  self.create_subscription(Float32,'/leg_height_cmd',lambda m:setattr(self,'height_command_count',self.height_command_count+1),10)
   self.a=a;self.dest=Path(a.output);self.dest.mkdir(parents=True,exist_ok=False)
   self.truth=None;self.odom=None;self.scan=None;self.objects={};self.poses=[];self.rows=[];self.scan_checks=[]
   self.touched=False;self.start=None;self.done=False;self.goal_future=None;self.result_future=None;self.phase='waiting';self.phase_wall=time.monotonic();self.wall=time.monotonic();self.last_progress=-99.;self.samples={};self.checks={}
@@ -76,7 +78,7 @@ class Eval(Node):
   ranges={k:float(np.linalg.norm(np.ptp(v,axis=0))) for k,v in self.samples.items()}
   check=np.sum(self.scan_checks,axis=0) if self.scan_checks else np.zeros(3)
   profile=getattr(self,'protocol',None)
-  result={'status':status,'mode':self.a.mode,'sim_elapsed_s':self.now_s()-self.start if self.start is not None else None,
+  result={'height_command_count':self.height_command_count,'planning_dimension':'2D fixed base height; no leg control','status':status,'mode':self.a.mode,'sim_elapsed_s':self.now_s()-self.start if self.start is not None else None,
    'start_sim_s':self.start,'finish_sim_s':self.now_s(),'collision':self.touched,'models_seen':len(self.objects),'motion_ranges_m':ranges,
    'foreground_lidar':{'inlier_rays':int(check[0]),'tested_rays':int(check[1]),'mean_inlier_error_m':float(check[2]/check[0]) if check[0] else None},
    'checks':self.checks,'goal_world':[profile.goal_x if profile else -9.,0.],'start_world':[profile.start_x if profile else 12.,0.,profile.start_yaw if profile else math.pi],'goal_tolerance_m':profile.radius if profile else .3,

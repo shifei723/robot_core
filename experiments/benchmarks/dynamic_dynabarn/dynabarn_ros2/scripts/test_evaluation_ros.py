@@ -6,7 +6,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import PoseStamped,Transform
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
-from scan_planner_msgs.msg import DynamicObstacleArray
+from haven_planner_msgs.msg import DynamicObstacleArray
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from compare_evaluate import Comparison
 

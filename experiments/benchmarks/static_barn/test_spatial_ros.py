@@ -8,14 +8,14 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import Float64MultiArray,Header
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
-from scan_planner_msgs.msg import Bspline
+from haven_planner_msgs.msg import Bspline
 rclpy.init();n=Node('spatial_controller_integration_test')
 commands=[];phases=[]
 n.create_subscription(Twist,'cmd_vel',lambda m:commands.append((time.monotonic(),m.linear.x,m.angular.z)),1)
 n.create_subscription(Float64MultiArray,'planning/execution_phase',lambda m:phases.append((time.monotonic(),list(m.data))),1)
 map_pub=n.create_publisher(PointCloud2,'grid_map/occupancy',1)
 odom=n.create_publisher(Odometry,'body_pose',10);path=n.create_publisher(Bspline,'planning/bspline',10)
-p=subprocess.Popen([os.environ.get('SPATIAL_CONTROLLER_BIN',str(Path(os.environ['BENCH_WS'])/'install/scan_planner/lib/scan_planner/closed_loop_controller')),'--ros-args','-p','static_spatial_tracking:=true','-p','max_vx:=0.5','-p','max_vy:=0.0','-p','data_timeout:=0.2'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+p=subprocess.Popen([os.environ.get('SPATIAL_CONTROLLER_BIN',str(Path(os.environ['BENCH_WS'])/'install/haven_planner/lib/haven_planner/closed_loop_controller')),'--ros-args','-p','static_spatial_tracking:=true','-p','max_vx:=0.5','-p','max_vy:=0.0','-p','data_timeout:=0.2'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 position=0.
 def run(seconds,feed=True,move=False,invalid=False):
  global position

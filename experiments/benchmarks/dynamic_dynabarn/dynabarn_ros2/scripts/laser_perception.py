@@ -15,7 +15,7 @@ from nav_msgs.msg import Odometry,OccupancyGrid
 from sensor_msgs.msg import LaserScan,PointCloud2,Imu
 from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
 from std_msgs.msg import Header,String,Float64MultiArray
-from scan_planner_msgs.msg import DynamicObstacleArray,DynamicObstacle
+from haven_planner_msgs.msg import DynamicObstacleArray,DynamicObstacle
 from tf2_ros import Buffer,TransformListener,StaticTransformBroadcaster
 from geometry_msgs.msg import TransformStamped
 from geometric_obstacles.core import laser_region_free, Config,Tracker
@@ -59,7 +59,8 @@ class Perception(Node):
    angle=self.anchor[2]-self.start_yaw;R=np.array([[math.cos(angle),-math.sin(angle)],[math.sin(angle),math.cos(angle)]])
    self.nav_walls=(self.walls-[self.start_x,0.])@R.T+self.anchor[:2];self.tree=cKDTree(self.nav_walls)
    self.publish_grid();a=Float64MultiArray();a.data=list(self.anchor);self.anchor_pub.publish(a)
-  b=copy.deepcopy(m);b.header.frame_id='world';b.pose.pose.position.z=.25;self.body.publish(b)
+  b=copy.deepcopy(m);b.header.frame_id='world';b.pose.pose.position.z=.25
+  self.body.publish(b)
  def publish_grid(self):
   m=OccupancyGrid();m.header=Header(stamp=self.get_clock().now().to_msg(),frame_id='odom')
   m.info.resolution=.1;m.info.width=m.info.height=600;m.info.origin.position.x=m.info.origin.position.y=-30.;m.info.origin.orientation.w=1.

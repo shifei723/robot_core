@@ -5,7 +5,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile,DurabilityPolicy
 from geometry_msgs.msg import PoseStamped,Twist
 from nav_msgs.msg import Odometry,OccupancyGrid
-from scan_planner_msgs.msg import DynamicObstacleArray,DynamicObstacle
+from haven_planner_msgs.msg import DynamicObstacleArray,DynamicObstacle
 
 def test_real_mpc_node_empty_scene_progress_and_stale_infeasible_stop():
  rclpy.init();n=Node('mpc_adapter_gate_test');commands=[]

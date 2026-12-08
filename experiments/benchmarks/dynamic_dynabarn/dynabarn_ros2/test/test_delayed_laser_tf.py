@@ -8,7 +8,7 @@ from rclpy.executors import SingleThreadedExecutor
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
 from geometry_msgs.msg import TransformStamped
-from scan_planner_msgs.msg import DynamicObstacleArray
+from haven_planner_msgs.msg import DynamicObstacleArray
 from tf2_ros import StaticTransformBroadcaster
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'scripts'))
 from laser_perception import Perception

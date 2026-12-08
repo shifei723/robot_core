@@ -487,7 +487,11 @@ namespace haven_planner
 
     if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && !rviz_height_ready_)
     {
-      if(!node_->get_parameter("manager.wheel_grid_trajectory").as_bool())rviz_goal_height_ = odom_pos_(2);
+      // Planar platforms have no leg sensor. Until fresh FK feedback exists,
+      // initialize from measured base height instead of leaving the goal unset.
+      if(!node_->get_parameter("manager.wheel_grid_trajectory").as_bool() ||
+         latest_leg_height_<=0. || node_->now().seconds()-latest_leg_height_time_>=.5)
+        rviz_goal_height_ = odom_pos_(2);
       rviz_height_ready_ = true;
       RCLCPP_INFO(node_->get_logger(), "Set RViz goal height from initial body_pose z: %.3f", rviz_goal_height_);
     }

@@ -89,6 +89,9 @@ public:
     base_z_offset_ = declare_parameter<double>("base_z_offset", 0.0322);
 
     height_safety_enabled_ = declare_parameter<bool>("height_safety_enabled", false);
+    height_command_enabled_ = declare_parameter<bool>("height_command_enabled", true);
+    if(height_safety_enabled_ && !height_command_enabled_)
+      throw std::invalid_argument("height safety requires height command output");
     safety_.top=declare_parameter<double>("body_top_offset",.328);
     safety_.margin=declare_parameter<double>("ceiling_margin",.03);
     if(!std::isfinite(safety_.top)||safety_.top<0||!std::isfinite(safety_.margin)||safety_.margin<0)
@@ -382,6 +385,7 @@ private:
 
   void publishLegHeight(double h)
   {
+    if(!height_command_enabled_)return;
     std_msgs::msg::Float32 msg;
     msg.data = static_cast<float>(std::clamp(h, leg_height_min_, leg_height_max_));
     leg_height_pub_->publish(msg);
@@ -1161,6 +1165,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr dynamic_log_;
   bool no_path_{false},stable_heading_{true},lowering_{false};
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_status_sub_;
+  bool height_command_enabled_{true};
   bool height_safety_enabled_{false}, have_map_{false}, have_cloud_{false};
   bool prior_required_{false};
   double prior_applied_stamp_{-1};

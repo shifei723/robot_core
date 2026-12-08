@@ -4,8 +4,8 @@
   static_barn/       静态 BARN，MPPI 与最新 SCAN/HAVEN 导航对比。
   dynamic_dynabarn/  动态 DynaBARN，MPPI、FRS软风险、全时域FRS硬约束对比。
 
-算法唯一来源是 robot_core/navigation/scan_planner/src。
-prepare_workspace.py 在被忽略的 .workspaces/jazzy 中创建相对软链接，构建时直接
+算法唯一来源是 robot_core/navigation/HAVEN-Planner/src。
+prepare_workspace.py 在被忽略的 .workspaces/jazzy_haven 中创建相对软链接，构建时直接
 使用机器人工程的规划器、控制器和几何跟踪源码；不维护另一份试验算法副本。
 静态和动态的入口、评价器、场景与参数各自放在对应目录。
 本目录带 COLCON_IGNORE，不参与 robot_core 全仓库默认扫描；下面的专用构建入口
@@ -52,3 +52,9 @@ reference_results/ 是整理前已经完成试验的只读历史汇总，不冒�
 
 同步前的导航源码保存在 robot_core/output/navigation_sync_backup_20261112/。
 版本记录以 git log 为准。验证记录见 validation.txt。
+
+2026-12-08 统一接入：当前包为 haven_planner、消息为 haven_planner_msgs。
+旧 scan_planner 工作区和历史结果保留，不作为新版本结果。
+试跑：python3 experiments/benchmarks/run_paper_study.py --pilot --output output/<新目录>/pilot
+正式：python3 experiments/benchmarks/run_paper_study.py --output output/<新目录>/formal
+正式计划为静态24、动态30、室内24；每轮串行，保留全部结果，拒绝覆盖，源码或二进制变化立即停止。

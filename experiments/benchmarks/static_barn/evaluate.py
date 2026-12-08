@@ -14,7 +14,7 @@ from nav_msgs.msg import Odometry
 from nav2_msgs.action import NavigateToPose
 from sensor_msgs.msg import LaserScan, PointCloud2, Imu
 from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
-from std_msgs.msg import Bool, Header, String
+from std_msgs.msg import Bool, Header, String, Float32
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformListener
 
@@ -25,6 +25,8 @@ class Evaluation(Node):
     def __init__(self, args):
         super().__init__('barn_evaluation', automatically_declare_parameters_from_overrides=True)
         self.tracking_rows=[];self.goal_sent=None;self.imu=None;self.action_events=[];self.action_recorded=False;self.anchor=None;self.goal_odom=None;self.commands=[];self.odom_rows=[];self.startup_rows=[];self.mppi_topics=[];self.saved=False
+        self.height_command_count=0
+        self.create_subscription(Float32,'/leg_height_cmd',lambda m:setattr(self,'height_command_count',self.height_command_count+1),10)
         self.args=args; self.truth=None; self.odom=None; self.scan=None; self.collided=False
         self.last_progress=-10.; self.start=None; self.rows=[]; self.status=None; self.last_row=-1.; self.ready_wall=time.monotonic()
         self.tf=Buffer(); self.listener=TransformListener(self.tf,self)
@@ -158,7 +160,7 @@ class Evaluation(Node):
         length=float(np.linalg.norm(np.diff(ref,axis=0),axis=1).sum());optimal=length/2.
         metric=score(self.status=='success',elapsed,length)
         driven=float(np.linalg.norm(np.diff(np.asarray(self.rows)[:,1:3],axis=0),axis=1).sum()) if len(self.rows)>1 else 0.
-        result={'method':self.args.method,'world':self.args.world,'trial':self.args.trial,'status':self.status,
+        result={'height_command_count':self.height_command_count,'planning_dimension':'2D fixed base height; no leg control','method':self.args.method,'world':self.args.world,'trial':self.args.trial,'status':self.status,
                 'elapsed_sim_s':elapsed,'path_length_m':driven,'reference_path_length_m':length,
                 'upstream_runner_score':metric,'speed_cap_mps':.5,'yaw_rate_cap_radps':1.,
                 'collision_signal':'Gazebo TouchPlugin','goal_tolerance_m':self.args.goal_tolerance,'timeout_sim_s':self.args.timeout,

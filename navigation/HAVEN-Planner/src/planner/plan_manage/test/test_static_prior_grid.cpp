@@ -82,3 +82,33 @@ TEST(StaticPriorGrid, AnchoredHeightLatticeRetainsNarrowLowPassage) {
   EXPECT_NEAR(minimum,.1622,1e-6);
   node.reset();rclcpp::shutdown();
 }
+
+TEST(StaticPriorGrid, PlanarSearchCannotCutBetweenOccupiedCornerNeighbours) {
+  rclcpp::init(0,nullptr);
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    {"grid_map.resolution",.05},{"grid_map.sliding_map_size_x",2.},
+    {"grid_map.sliding_map_size_y",2.},{"grid_map.sliding_map_size_z",1.},
+    {"grid_map.double_cylinder_radius",0.},{"grid_map.double_cylinder_offset",0.},
+    {"grid_map.obstacles_inflation_z_up",0.},{"grid_map.obstacles_inflation_z_down",0.},
+    {"grid_map.world_bound_enable",false},{"grid_map.height_min",.249},{"grid_map.height_max",.251},
+    {"grid_map.allow_unverified_ceiling_clearance",true},
+    {"grid_map.p_hit",.85},{"grid_map.p_miss",.3},{"grid_map.p_min",.12},
+    {"grid_map.p_max",.98},{"grid_map.p_occ",.8},{"grid_map.skip_pixel",2},{"grid_map.depth_filter_margin",0}
+  });
+  auto node=std::make_shared<rclcpp::Node>("planar_edge_grid_test",options);
+  auto map=std::make_shared<GridMap>();map->initMap(node.get());
+  map->setOccupancy({.075,.025,.25},1);
+  map->setOccupancy({.025,.075,.25},1);
+  AStar search;search.initGridMap(map,{40,40,8});
+  const Eigen::Vector3d start(.025,.025,.25),goal(.125,.125,.25);
+  ASSERT_EQ(search.AstarSearch(.05,start,goal,.5),ASTAR_RET::SUCCESS);
+  const auto path=search.getPath();ASSERT_GE(path.size(),3u);
+  double length=0.;
+  for(size_t i=1;i<path.size();++i) {
+    const Eigen::Vector3d d=path[i]-path[i-1];length+=d.head<2>().norm();
+    for(int k=0;k<=10;++k)EXPECT_EQ(map->getInflateOccupancyAdaptive(path[i-1]+d*(k/10.),0),0);
+  }
+  EXPECT_GT(length,(goal-start).norm()+.02)<<"Do not accept a zero-width diagonal gap";
+  node.reset();rclcpp::shutdown();
+}

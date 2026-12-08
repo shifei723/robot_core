@@ -9,7 +9,7 @@ from rclpy.qos import QoSProfile,DurabilityPolicy
 from geometry_msgs.msg import PoseStamped,Twist,TwistStamped
 from sensor_msgs.msg import PointCloud2
 from std_msgs.msg import String,Float64MultiArray
-from scan_planner_msgs.msg import DynamicObstacleArray
+from haven_planner_msgs.msg import DynamicObstacleArray
 from nav2_msgs.action import NavigateToPose
 from evaluate import Eval,yaw
 from benchmark_protocol import PROFILES,REFERENCE_REVISION,outcome,motion_started
@@ -151,7 +151,7 @@ class Comparison(Eval):
   result.update(method=self.a.method,motion_phase_s=self.a.motion_phase,protocol='dynabarn_challenge_rules_ros2_v1' if self.a.protocol=='challenge' else 'dynabarn_ros2_unknown_region_lifecycle_v2',
     navigation_anchor=list(self.anchor) if self.anchor is not None else None,timeout_sim_s=self.a.timeout,scheduled_start_sim_s=8.,sensor_range_m=5.,static_background='static wall boxes only; shared with MPPI',truth_input_to_perception=False)
   pkg=Path(os.environ['BENCH_WS'])/'src/dynabarn_ros2';core=Path(os.environ['BENCH_WS'])/'src/slash_planner'
-  files=[pkg/'scripts/localization_profiles.py',pkg/'scripts/benchmark_protocol.py',pkg/'scripts/evaluate.py',pkg/'comparison_config/robot.yaml',core/'plan_manage/src/scan_replan_fsm.cpp',pkg/'src/motion.cpp',pkg/'launch/comparison.launch.py',pkg/'launch/dynabarn.launch.py',pkg/'scripts/laser_perception.py',pkg/'scripts/map_geometry.py',pkg/'scripts/compare_evaluate.py',pkg/'comparison_config/nav2.yaml',pkg/'worlds/official_world_2.world',core/'geometric_obstacles/geometric_obstacles/core.py',core/'plan_manage/src/closed_loop_controller.cpp',core/'plan_manage/src/planner_manager.cpp',core/'plan_manage/include/plan_manage/intent_frs.hpp',core/'plan_manage/include/plan_manage/joint_rollout.hpp',core/'plan_manage/include/plan_manage/active_escape.hpp',core/'plan_manage/include/plan_manage/dynamic_local_path.hpp',core/'plan_manage/include/plan_manage/spatial_tracker.hpp',core/'scan_planner_msgs/msg/DynamicObstacle.msg',core/'path_searching/src/dyn_a_star.cpp']
+  files=[pkg/'scripts/localization_profiles.py',pkg/'scripts/benchmark_protocol.py',pkg/'scripts/evaluate.py',pkg/'comparison_config/robot.yaml',core/'plan_manage/src/scan_replan_fsm.cpp',pkg/'src/motion.cpp',pkg/'launch/comparison.launch.py',pkg/'launch/dynabarn.launch.py',pkg/'scripts/laser_perception.py',pkg/'scripts/map_geometry.py',pkg/'scripts/compare_evaluate.py',pkg/'comparison_config/nav2.yaml',pkg/'worlds/official_world_2.world',core/'geometric_obstacles/geometric_obstacles/core.py',core/'plan_manage/src/closed_loop_controller.cpp',core/'plan_manage/src/planner_manager.cpp',core/'plan_manage/include/plan_manage/intent_frs.hpp',core/'plan_manage/include/plan_manage/joint_rollout.hpp',core/'plan_manage/include/plan_manage/active_escape.hpp',core/'plan_manage/include/plan_manage/dynamic_local_path.hpp',core/'plan_manage/include/plan_manage/spatial_tracker.hpp',core/'haven_planner_msgs/msg/DynamicObstacle.msg',core/'path_searching/src/dyn_a_star.cpp']
   if self.a.method=='mpc_d_cbf':
    files.extend([pkg/'../mpc_d_cbf/core.py',pkg/'../mpc_d_cbf/node.py',pkg/'../mpc_d_cbf/upstream/local_planner.py'])
   protocol_hash=hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest()

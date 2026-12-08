@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-08",
+  "phase": "precheck_complete_formal_not_started",
+  "scope": "Canonical HAVEN with planar Jackal benchmark and separate Slash height task",
+  "core_test_groups": 13,
+  "planar_and_evaluation_ros_tests": 14,
+  "corner_grid_tests": 3,
+  "precheck_runs": [
+    {
+      "kind": "static",
+      "method": "slash",
+      "status": "success",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/experiments/benchmarks/static_barn/results/haven_20261208_precheck/slash_world_0_trial_0.json",
+      "height_command_count": 0
+    },
+    {
+      "kind": "static",
+      "method": "mppi",
+      "status": "success",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/experiments/benchmarks/static_barn/results/haven_20261208_precheck/mppi_world_0_trial_0.json",
+      "height_command_count": 0
+    },
+    {
+      "kind": "dynamic",
+      "method": "frs_joint",
+      "status": "success",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/experiments/benchmarks/dynamic_dynabarn/results/haven_20261208_precheck/frs_joint_phase_0_trial_0/result.json",
+      "height_command_count": 0
+    },
+    {
+      "kind": "dynamic",
+      "method": "mppi",
+      "status": "collision",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/experiments/benchmarks/dynamic_dynabarn/results/haven_20261208_precheck/mppi_phase_0_trial_0/result.json",
+      "height_command_count": 0
+    },
+    {
+      "kind": "dynamic",
+      "method": "mpc_d_cbf",
+      "status": "collision",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/experiments/benchmarks/dynamic_dynabarn/results/haven_20261208_precheck/mpc_d_cbf_phase_0_trial_0/result.json",
+      "height_command_count": 0
+    },
+    {
+      "kind": "indoor",
+      "method": "full",
+      "status": "success",
+      "source_result": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/output/haven_unified_retest_20261208/precheck/indoor/full_v0.22_r0/summary.json",
+      "height_command_count": null
+    }
+  ],
+  "earlier_pilots": "pilot, pilot_planar and planar_guard groups retained; excluded from formal statistics",
+  "mac_backup": "backup/haven_retest_20261208_102538",
+  "thesis_updated": false
+}

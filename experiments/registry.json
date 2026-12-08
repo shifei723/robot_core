@@ -1,12 +1,57 @@
 {
-  "indoor": {"entry": "indoor_navigation/run_indoor_full_speed.sh", "runner": "bash", "description": "室内转弯、动态避障与变高度完整任务；需已构建 ROS 导航环境"},
-  "indoor-study": {"entry": "indoor_navigation/run_indoor_comparison.py", "runner": "python", "description": "室内配对对照实验，串行执行并冻结参数与源码"},
-  "geometric": {"entry": "common/validate_geometric_pipeline.py", "runner": "python", "description": "射线深度、感知、地图与导航闭环验证"},
-  "height": {"entry": "height_adaptation/validate_height_navigation.py", "runner": "python", "description": "运动学低横梁与高度控制工况验收"},
-  "height-suite": {"entry": "sensor_navigation/run_height_suite.py", "runner": "python", "description": "MuJoCo/VINS 低横梁对照；必须提供建图结果与冻结协议"},
-  "sensor": {"entry": "sensor_navigation/run.sh", "runner": "bash", "description": "双目/IMU 建图、重定位与导航；模式和依赖见模块 README"},
-  "barn-build": {"entry": "benchmarks/build.sh", "runner": "bash", "description": "构建 BARN/DynaBARN 共用 Docker 工作空间"},
-  "barn": {"entry": "benchmarks/static_barn/run.sh", "runner": "bash", "description": "静态 BARN；参数 method world trial"},
-  "dynabarn": {"entry": "benchmarks/dynamic_dynabarn/run.sh", "runner": "bash", "description": "动态 DynaBARN；参数 method phase trial"},
-  "perception": {"entry": "perception_frs/run.py", "runner": "python", "description": "真实 RGB-D 录包的感知与 FRS 回放"}
+  "indoor": {
+    "entry": "indoor_navigation/run_indoor_full_speed.sh",
+    "runner": "bash",
+    "description": "室内转弯、动态避障与变高度完整任务；需已构建 ROS 导航环境"
+  },
+  "indoor-study": {
+    "entry": "indoor_navigation/run_indoor_comparison.py",
+    "runner": "python",
+    "description": "室内配对对照实验，串行执行并冻结参数与源码"
+  },
+  "geometric": {
+    "entry": "common/validate_geometric_pipeline.py",
+    "runner": "python",
+    "description": "射线深度、感知、地图与导航闭环验证"
+  },
+  "height": {
+    "entry": "height_adaptation/validate_height_navigation.py",
+    "runner": "python",
+    "description": "运动学低横梁与高度控制工况验收"
+  },
+  "height-suite": {
+    "entry": "sensor_navigation/run_height_suite.py",
+    "runner": "python",
+    "description": "MuJoCo/VINS 低横梁对照；必须提供建图结果与冻结协议"
+  },
+  "sensor": {
+    "entry": "sensor_navigation/run.sh",
+    "runner": "bash",
+    "description": "双目/IMU 建图、重定位与导航；模式和依赖见模块 README"
+  },
+  "barn-build": {
+    "entry": "benchmarks/build.sh",
+    "runner": "bash",
+    "description": "构建 BARN/DynaBARN 共用 Docker 工作空间"
+  },
+  "barn": {
+    "entry": "benchmarks/static_barn/run.sh",
+    "runner": "bash",
+    "description": "静态 BARN；参数 method world trial"
+  },
+  "dynabarn": {
+    "entry": "benchmarks/dynamic_dynabarn/run.sh",
+    "runner": "bash",
+    "description": "动态 DynaBARN；参数 method phase trial"
+  },
+  "perception": {
+    "entry": "perception_frs/run.py",
+    "runner": "python",
+    "description": "真实 RGB-D 录包的感知与 FRS 回放"
+  },
+  "paper-study": {
+    "entry": "benchmarks/run_paper_study.py",
+    "runner": "python",
+    "description": "统一 HAVEN 静态24、动态30、室内24次复测；先 --pilot，再正式执行"
+  }
 }

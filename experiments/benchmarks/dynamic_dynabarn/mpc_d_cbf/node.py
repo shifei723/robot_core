@@ -9,7 +9,7 @@ from rclpy.qos import QoSProfile,DurabilityPolicy
 from nav_msgs.msg import Odometry,OccupancyGrid
 from geometry_msgs.msg import PoseStamped,Twist
 from std_msgs.msg import String
-from scan_planner_msgs.msg import DynamicObstacleArray
+from haven_planner_msgs.msg import DynamicObstacleArray
 from mpc_d_cbf_core import UpstreamMPC,predict_ellipses,static_map_ellipses
 
 def yaw(q):return math.atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z))

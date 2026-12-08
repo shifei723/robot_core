@@ -65,7 +65,7 @@ namespace haven_planner
     int waypoint_num_;
     double planning_horizon_;
     double emergency_time_;
-    double rviz_goal_height_;
+    double rviz_goal_height_{0.0};
     double self_inflation_z_up_, self_inflation_z_down_;
     double self_double_cylinder_radius_, self_double_cylinder_offset_;
     double body_height_;

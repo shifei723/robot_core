@@ -532,7 +532,13 @@ namespace haven_planner
         // Keep the original checks and reserve a sub-voxel height guard, as
         // the controller does. Otherwise interpolation can exceed a binding
         // ceiling by fractions of a millimeter at a column boundary.
-        return exact_free(p,yaw) && exact_free(p+Eigen::Vector3d(0.,0.,height_guard),yaw);
+        Eigen::Vector3d guarded=p;
+        // A fixed-height planar platform must not be rejected because the
+        // optional interpolation guard asks it to exceed its configured range.
+        const double upper=std::min(node_->get_parameter("grid_map.height_max").as_double(),
+            dynamic_ground_offset_+node_->get_parameter("manager.execution_height_max").as_double());
+        guarded.z()=std::min(p.z()+height_guard,upper);
+        return exact_free(p,yaw) && exact_free(guarded,yaw);
       };
       Eigen::Vector3d rejected;int rejection_reason=0;
       const auto chord=heightAwareWheelChord(start,goal,

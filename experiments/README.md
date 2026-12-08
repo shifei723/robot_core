@@ -17,8 +17,11 @@
 | `common/` | 公共路径、射线仿真、指标和渲染工具 | `validate_geometric_pipeline.py` |
 
 BARN 与 DynaBARN 共用 `benchmarks/` 下的 Docker、构建工作空间，避免重复维护环境。
-此次只调整目录和路径，保留其已有 `scan_planner` ROS 包绑定及参数；室内和传感器链路使用
-`HAVEN-Planner`。目录整理不等于重新运行基准，也不将旧基准结果标作最新 HAVEN 结果。
+BARN/DynaBARN 当前构建入口已接入 `navigation/HAVEN-Planner` 与 `haven_planner_msgs`，
+使用独立 `.workspaces/jazzy_haven`，旧 `.workspaces/jazzy` 保留。历史结果不会因接入更新而重标。
+Jackal 基准仅验证二维导航，固定基座高度并关闭 `height_command_enabled` 与高度安全调节；
+腿高反馈不作为基准输入，变高度能力仅在 Slash 专项及室内任务中评价。
+正式统一复测入口为 `benchmarks/run_paper_study.py`，先 `--pilot` 预检，再按冻结计划运行。
 
 在仓库根目录执行：
 

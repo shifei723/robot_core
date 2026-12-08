@@ -270,6 +270,31 @@ ASTAR_RET AStar::AstarSearch(const double step_size, Vector3d start_pt, Vector3d
                         continue;
                     }
 
+                    // A free destination does not certify a traversable edge.
+                    // For diagonal moves reject occupied face/edge neighbours,
+                    // then check the continuous midpoint. Otherwise A* can
+                    // repeatedly return a corner-cutting seed that every final
+                    // spline certificate correctly rejects.
+                    bool edge_blocked=false;
+                    const int axes=(dx!=0?1:0)|(dy!=0?2:0)|(dz!=0?4:0);
+                    for(int mask=1;mask<8 && !edge_blocked;++mask) {
+                        if(mask==axes || (mask&axes)!=mask)continue;
+                        Vector3i side=current->index;
+                        if(mask&1)side.x()+=dx;
+                        if(mask&2)side.y()+=dy;
+                        if(mask&4)side.z()+=dz;
+                        const std::uint64_t key=((static_cast<std::uint64_t>(side.x())*POOL_SIZE_(1)+side.y())*POOL_SIZE_(2)+side.z())*10+yaw_bin;
+                        auto found=occupancy_cache.find(key);
+                        const int value=found!=occupancy_cache.end()?found->second:
+                            occupancy_cache.emplace(key,checkOccupancy(Index2Coord(side),neighbor_yaw)).first->second;
+                        edge_blocked=value!=0;
+                    }
+                    if(!edge_blocked) {
+                        const Vector3d middle=(Index2Coord(current->index)+Index2Coord(neighborIdx))*.5;
+                        edge_blocked=checkOccupancy(middle,neighbor_yaw)!=0;
+                    }
+                    if(edge_blocked)continue;
+
                     const double static_cost = sqrt(dx * dx + dy * dy + dz * dz);
                     double preference=0;
                     if(soft_cost) {
