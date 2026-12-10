@@ -15,6 +15,7 @@
 | `dynamic_navigation/` | FRS 交互、失观与软硬约束对照、历史绘图 | `validate_dynamic_navigation.py` |
 | `perception_frs/` | 实拍 RGB-D 录包、感知回放、FRS 验证 | `run.py` |
 | `common/` | 公共路径、射线仿真、指标和渲染工具 | `validate_geometric_pipeline.py` |
+| `results/` | 按日期与算法提交归档的最新版论文图表、统计和绘图数据 | `20261208_haven_d13a1bc/index.html` |
 
 BARN 与 DynaBARN 共用 `benchmarks/` 下的 Docker、构建工作空间，避免重复维护环境。
 BARN/DynaBARN 当前构建入口已接入 `navigation/HAVEN-Planner` 与 `haven_planner_msgs`，
@@ -52,12 +53,26 @@ DYNA_GROUP=my_new_run python3 experiments/run.py run dynabarn -- frs_joint 0 0
 ## 数据与版本
 
 - 原始录包、地图继续放 `data/`；新的导航结果优先放 `output/<实验>/<新运行名>/`。
+- 已核验的论文结果放 `results/<日期_算法提交>/`，包含当前方法对照、独立子图、绘图数据和校验文件。
+  最终包只保存选定最新版，不收录旧版本对比或排障图；原始大体积输入与中间输出仍留在原处。
 - 为兼容冻结基准协议，BARN 原有 `results/`、`logs/` 随目录整体迁移，路径不另行拆分。
-- `records/` 和 `benchmarks/reference_results/` 保留历史指标与版本记录；不改写原始数据。
+- `benchmarks/reference_results/` 保留工程回归指标与版本记录；不并入最终论文结果统计。
 - 本次迁移不移动根目录 `output/` 和 `data/`，不修改论文；大体积数据不纳入此次代码整理。
 - 原 `navigation/HAVEN-Planner/tools/` 和 `navigation/benchmarks/` 为相对符号链接兼容入口。
   旧命令可继续执行，新代码应引用本目录；复制部署时需保留符号链接（如 `rsync -a`）。
 - 文件映射见 `migration_manifest.json`，可用 `run.py check` 核验链接和入口。
+
+最新版论文结果：`results/20261208_haven_d13a1bc/`。先打开其中的 `index.html`
+或 `report/navigation_atlas.pdf`；`paper_figure_replacement.csv` 列出建议章节、图注与排版。
+
+```bash
+python3 experiments/results/20261208_haven_d13a1bc/verify.py
+python3 experiments/results/20261208_haven_d13a1bc/reproduce.py \
+  --output output/latest_paper_figures_rebuilt
+```
+
+结果归档采用复制与逐文件校验，不依赖指向 `output/` 的符号链接。后续结果另建版本目录，
+不覆盖已选定的论文版；`report/data/` 足以重绘图表，完整重跑仿真仍需对应环境和原始输入。
 
 ## 修改约定
 

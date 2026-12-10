@@ -1,4 +1,5 @@
 #include <std_msgs/msg/string.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #ifndef _SCAN_REPLAN_FSM_H_
 #define _SCAN_REPLAN_FSM_H_
 
@@ -104,6 +105,7 @@ namespace haven_planner
     rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr go2_execution_frozen_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr leg_height_sub_;
+    rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr stamped_leg_height_sub_;
     double latest_leg_height_{-1.0};
     double latest_leg_height_time_{-1.0};
     double base_z_offset_{0.0322};

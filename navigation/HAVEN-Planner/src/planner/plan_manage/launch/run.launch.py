@@ -77,10 +77,10 @@ def _setup(context):
         # VINS(局部, 连续) + rtabmap(全局, 会跳变) 定位链路:
         # 规划全部跑在 VINS 的 world 系, 重定位修正不会传到轨迹上。
         # odom_to_tf.py 把 VINS 位姿转成 base_link @ world 后发到 /odometry_base。
-        body_pose = "/odometry_base"
+        body_pose = LaunchConfiguration("real_odometry_topic").perform(context)
         # depth 模式下 need_extrinsic=True, grid_map 会拿机体位姿乘外参
         # 自行算出相机位姿, 所以这里和 body_pose 共用同一个话题
-        sensor_pose = "/odometry_base"
+        sensor_pose = body_pose
         cloud = "/LIO/clouds_lidar"
         depth = LaunchConfiguration("real_depth_topic").perform(context)
         cloud_is_world = False
@@ -105,8 +105,6 @@ def _setup(context):
     if geometric and (sensor_type != "depth" or controller_mode != "closed_loop"):
         raise RuntimeError("geometric_perception requires depth and closed_loop")
     prior_enabled = _as_bool(LaunchConfiguration("static_prior").perform(context))
-    if prior_enabled and not geometric:
-        raise RuntimeError("static_prior requires geometric_perception:=true")
     prior_file = LaunchConfiguration("static_prior_pcd").perform(context)
     if prior_file and not os.path.isfile(prior_file):
         raise RuntimeError("static_prior_pcd must reference an existing PCD file")
@@ -188,6 +186,31 @@ def _setup(context):
             "optimization.max_acc": real_max_acc,
         })
 
+    geometry_params = LaunchConfiguration("real_geometry_params").perform(context)
+    if geometry_params and not os.path.isfile(geometry_params):
+        raise RuntimeError("real_geometry_params must point to generated calibrated parameters")
+    if is_real and robot_model == "slash" and not geometry_params:
+        raise RuntimeError("Slash real navigation requires real_geometry_params from prepare_336l_navigation.py")
+    if is_real and robot_model == "slash":
+        planner_overrides.update({
+            "fsm.controller_terminal_confirmation": True,
+            "fsm.odom_twist_in_world": False,"fsm.require_stamped_leg_height":True,
+            "fsm.replan_interval": .4,
+            "manager.wheel_grid_trajectory": True,
+            "manager.wheel_search_timeout": .15,
+            "manager.execution_radius": .43, "manager.execution_offset": 0.,
+            "manager.execution_height_min": .1722, "manager.execution_height_max": .3922,
+            "manager.static_tracking_margin": 0., "manager.shortcut_wheel_path": False,
+            "manager.dynamic_frs_weight": .5 if LaunchConfiguration("dynamic_prediction").perform(context)=="frs" else 0.,
+            "grid_map.double_cylinder_radius": .43, "grid_map.double_cylinder_offset": 0.,
+            "grid_map.height_max": .3922, "optimization.height_max": .3922,
+            "grid_map.body_top_offset": .34, "optimization.body_top_offset": .34,
+            "grid_map.skip_invalid_depth": True, "grid_map.require_camera_info": True,
+            "grid_map.camera_info_topic": "/dynamic_obstacles/camera_info" if geometric else LaunchConfiguration("real_camera_info").perform(context),
+            "grid_map.input_max_age": .3, "grid_map.pose_match_tolerance": .02,
+            "grid_map.static_prior_enabled": prior_enabled,
+        })
+
     # RViz2 的 SetGoal 在当前 vins_map.rviz 中发 /goal_pose，旧版 slash.rviz
     # 使用 /move_base_simple/goal。规划器不看 frame_id，真机模式下两者都先经
     # goal_frame_bridge 转到 world 再喂给规划器，中间话题避免自环。
@@ -209,7 +232,7 @@ def _setup(context):
             executable="haven_planner_node",
             name="haven_planner_node",
             output="screen",
-            parameters=[planner_yaml] + ([keypoints_file] if keypoints_file else []) + [planner_overrides],
+            parameters=[planner_yaml] + ([keypoints_file] if keypoints_file else []) + [planner_overrides] + ([geometry_params] if geometry_params else []),
             remappings=[
                 ("body_pose", body_pose),
                 ("sensor_pose", sensor_pose),
@@ -280,6 +303,29 @@ def _setup(context):
             }]))
     elif LaunchConfiguration("dynamic_prediction").perform(context) == "frs":
         controller_overrides.append({"dynamic_soft_constraint": True, "dynamic_frs_weight": 2.0, "dynamic_horizon": 1.5, "dynamic_input": "array", "dynamic_prediction": "frs"})
+    if prior_enabled and not geometric:
+        if prior_file:
+            actions.append(Node(package="map_generator",executable="map_pub",name="navigation_prior_map",
+                output="screen",parameters=[common,{"file_name":prior_file,
+                "frame_id":LaunchConfiguration("static_prior_frame").perform(context),
+                "publish_rate":.2,"downsample_res":.05}],remappings=[("global_cloud",prior_topic)]))
+        actions.append(Node(package="haven_planner",executable="navigation_prior_bridge.py",
+            name="navigation_prior_bridge",output="screen",parameters=[common,{"source_topic":prior_topic}]))
+    if is_real and robot_model == "slash":
+        controller_overrides.append({"height_safety_enabled":True,"height_spatial_tracking":True,
+            "require_leg_feedback":True,"require_stamped_leg_height":True,"expected_odom_frame":"world","odom_twist_in_world":False,
+            "body_top_offset":.34,"ceiling_margin":.03,"leg_height_max":.36,
+            "static_acceleration_limit":float(LaunchConfiguration("real_max_acc").perform(context)),
+            "map_observation_topic":"/grid_map/sensor_pose_extrinsic","data_timeout":.35,
+            "static_prior_required":prior_enabled,"terminal_stop_enabled":True,"terminal_reference_required":True,
+            "spatial_lookahead_base":.28,"spatial_lookahead_time":.8,
+            "spatial_heading_deadband":.025,"spatial_yaw_response_time":.15,"spatial_yaw_acceleration":1.2,
+            "active_escape_enabled":True,"active_escape_max_speed":float(LaunchConfiguration("real_max_vel").perform(context))})
+        actions.append(Node(package="haven_planner",executable="navigation_command_gate.py",name="navigation_command_gate",
+            output="screen",parameters=[common,{"require_stamped_leg_height":True,"max_vx":float(LaunchConfiguration("real_max_vel").perform(context)),
+            "max_vyaw":float(LaunchConfiguration("real_max_vyaw").perform(context))}],
+            remappings=[("cmd_vel_in","/navigation/cmd_vel_request"),("cmd_posture_in","/navigation/cmd_posture_request"),
+                        ("cmd_vel_out","/cmd_vel"),("cmd_posture_out","/cmd_posture"),("body_pose",body_pose)]))
     if controller_mode == "open_loop":
         actions.append(
             Node(
@@ -304,7 +350,7 @@ def _setup(context):
                 parameters=[controllers_yaml] + controller_overrides,
                 remappings=[
                     ("body_pose", body_pose),
-                    ("cmd_vel", "/cmd_vel" if is_real else "/quad_0/cmd_vel"),
+                    ("cmd_vel", ("/navigation/cmd_vel_request" if robot_model=="slash" else "/cmd_vel") if is_real else "/quad_0/cmd_vel"),
                     ("cloud", cloud),
                 ],
             )
@@ -346,7 +392,7 @@ def _setup(context):
                 name="leg_height_to_posture",
                 output="screen",
                 parameters=[common],
-                remappings=[("leg_height_cmd", "/leg_height_cmd")],
+                remappings=[("leg_height_cmd", "/leg_height_cmd"),("cmd_posture", "/navigation/cmd_posture_request" if robot_model=="slash" else "/cmd_posture")],
             )
         )
         # 目标点 map → world 转换, 并带里程计发散看门狗
@@ -356,13 +402,13 @@ def _setup(context):
                 executable="goal_frame_bridge.py",
                 name="goal_frame_bridge",
                 output="screen",
-                parameters=[common, {"target_frame": "world"}],
+                parameters=[common, {"target_frame": "world", "track_goal_transform":True,"odom_timeout":.35}],
                 remappings=[
                     ("goal_in", "/goal_pose"),
                     ("goal_in_legacy", "/move_base_simple/goal"),
                     ("goal_out", planner_goal),
                     ("body_pose", body_pose),
-                    ("cmd_vel", "/cmd_vel"),
+                    ("cmd_vel", "/navigation/watchdog_cmd" if robot_model=="slash" else "/cmd_vel"),
                 ],
             )
         )
@@ -383,7 +429,7 @@ def _setup(context):
                 executable="slash_leg_controller.py",
                 name="slash_leg_controller",
                 output="screen",
-                parameters=[controllers_yaml, common],
+                parameters=[controllers_yaml, common, {"publish_height_feedback":not is_real}],
                 remappings=leg_remaps,
             )
         )
@@ -453,6 +499,9 @@ def generate_launch_description():
             DeclareLaunchArgument("geometric_ground_z", default_value="0.0"),
             DeclareLaunchArgument("geometric_semantic_assist", default_value="false"),
             DeclareLaunchArgument("geometric_require_semantic_support", default_value="false"),
+            DeclareLaunchArgument("real_odometry_topic", default_value="/odometry_base"),
+            DeclareLaunchArgument("real_camera_info", default_value="/camera/depth/camera_info"),
+            DeclareLaunchArgument("real_geometry_params", default_value=""),
             DeclareLaunchArgument("real_depth_topic", default_value="/camera/camera/aligned_depth_to_color/image_raw"),
             DeclareLaunchArgument("real_cx", default_value="320.937377929688"),
             DeclareLaunchArgument("real_cy", default_value="190.828170776367"),

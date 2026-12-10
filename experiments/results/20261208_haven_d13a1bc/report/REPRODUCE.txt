@@ -1,0 +1,9 @@
+Dependencies: Python 3, numpy, matplotlib >= 3.6. No ROS runtime needed.
+From this folder:
+python3 visualize_navigation_study.py --bundle data --output ../review_rebuilt --zip
+Optional font arguments: --cjk-font "Songti SC" --latin-font "Times New Roman"
+PDF merging is automatic when pdfunite is installed.
+PNG files use 300 DPI. PDF plots remain vector apart from dense point-cloud dots.
+panels/ contains independently cropped panels; figures/ contains assembled figures.
+The recorded mean/range is not a confidence interval.
+Default output contains the current study only; --include-history is opt-in.

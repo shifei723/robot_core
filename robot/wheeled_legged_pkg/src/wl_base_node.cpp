@@ -214,6 +214,9 @@ private:
   // 初始化ROS2组件
   void initROSComponents()
   {
+    ComWheelLegged = {};
+    get_ComWheelLegged = {};
+    ComWheelLegged.leg_length = get_ComWheelLegged.leg_length = Default_Height;
     // 创建发布者，话题名为/imu/data，队列大小为10
     imu_publisher_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu/data", 10);
     
@@ -263,6 +266,28 @@ private:
     body_posture_sub_ = this->create_subscription<sensor_msgs::msg::JointState>(
       "/cmd_posture", 10, std::bind(&Legwheel::joint_state_callback, this, std::placeholders::_1));//控制机器人俯仰（度） 横滚（度） 高度(米)
     
+    this->declare_parameter<std::string>("command_source", "manual");
+    source_callback_ = this->add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter>& ps) {
+      rcl_interfaces::msg::SetParametersResult result;result.successful=true;
+      for(const auto& p:ps)if(p.get_name()=="command_source") {
+        if(p.get_type()!=rclcpp::ParameterType::PARAMETER_STRING ||
+           (p.as_string()!="manual" && p.as_string()!="navigation")) {
+          result.successful=false;result.reason="command_source must be manual or navigation";return result;
+        }
+        ComWheelLegged.linear_velocity=get_ComWheelLegged.linear_velocity=0.;
+        ComWheelLegged.angle_velocity=get_ComWheelLegged.angle_velocity=0.;cmd_updated_vel_=false;
+      }
+      return result;
+    });
+    nav_vel_sub_ = this->create_subscription<geometry_msgs::msg::Twist>("/navigation/chassis_cmd_vel",1,
+      [this](geometry_msgs::msg::Twist::SharedPtr m) {
+        if(this->get_parameter("command_source").as_string()=="navigation")accept_cmd_vel(m);
+      });
+    nav_posture_sub_ = this->create_subscription<sensor_msgs::msg::JointState>("/navigation/chassis_cmd_posture",1,
+      [this](sensor_msgs::msg::JointState::SharedPtr m) {
+        if(this->get_parameter("command_source").as_string()=="navigation")accept_posture(m);
+      });
+
     // 创建定时器
     timer_ = this->create_wall_timer(
       20ms, std::bind(&Legwheel::timer_callback, this));//定时发布IMU 和里程计数据
@@ -366,7 +391,8 @@ private:
     COD_posture_dt.dt = (COD_posture_dt.current_time - COD_posture_dt.last_time).seconds();
 
       
-    if((COD_vel_dt.dt>Timeout_threshold)&&(Timeout_threshold!=0)) 
+    const double velocity_timeout=this->get_parameter("command_source").as_string()=="navigation"?.25:Timeout_threshold;
+    if((COD_vel_dt.dt>velocity_timeout)&&(velocity_timeout!=0))
     {
       ComWheelLegged.linear_velocity = 0;
       ComWheelLegged.angle_velocity = 0;
@@ -376,7 +402,9 @@ private:
     
     if((COD_posture_dt.dt>Timeout_threshold)&&(Timeout_threshold!=0)) 
     { 
-      ComWheelLegged.leg_length = Default_Height;
+      // A lost command under a low ceiling must not cause an automatic rise.
+      // Retain the last bounded posture; velocity timeout independently stops motion.
+      ComWheelLegged.leg_length = std::clamp<double>(ComWheelLegged.leg_length, LEG_MIN_LOW, LEG_MAX_HIGH);
       ComWheelLegged.roll_angle = 0;
       ComWheelLegged.pitch_angle = 0;
       //std::cout << " 姿态更新超时\n";
@@ -577,8 +605,9 @@ private:
 
 
   // 回调函数处理接收到的关节控制消息（
-  void joint_control_callback(const sensor_msgs::msg::JointState::SharedPtr msg) 
+  void joint_control_callback(const sensor_msgs::msg::JointState::SharedPtr msg)
   {
+    if(this->get_parameter("command_source").as_string()!="manual")return;
       // 检查消息数据的一致性（保留原有逻辑）
       if (msg->name.size() != msg->position.size() || 
           msg->name.size() != msg->velocity.size() ||
@@ -617,16 +646,24 @@ private:
   // ===================== 新增：运动控制回调函数 =====================
   void cmd_vel_callback(const geometry_msgs::msg::Twist::SharedPtr msg)
   {
+    if(this->get_parameter("command_source").as_string()!="manual")return;
+    accept_cmd_vel(msg);
+  }
+  void accept_cmd_vel(const geometry_msgs::msg::Twist::SharedPtr msg)
+  {
     // 获取互斥锁保护控制指令数据
     std::lock_guard<std::mutex> lock(cmd_mutex_);
     // 存储接收到的控制指令
     current_cmd_ = *msg;
+    if(!std::isfinite(current_cmd_.linear.x) || !std::isfinite(current_cmd_.angular.z)) {
+      current_cmd_ = geometry_msgs::msg::Twist();
+    }
     COD_vel_dt.last_time = COD_vel_dt.current_time; 
 
     if(cmd_updated_vel_ == false)
     {
-      get_ComWheelLegged.linear_velocity = msg->linear.x;
-      get_ComWheelLegged.angle_velocity = msg->angular.z;
+      get_ComWheelLegged.linear_velocity = current_cmd_.linear.x;
+      get_ComWheelLegged.angle_velocity = current_cmd_.angular.z;
       cmd_updated_vel_ = true;
     }
 /*
@@ -644,6 +681,11 @@ private:
   
   // ===================== 新增：关节状态回调函数 =====================
   void joint_state_callback(const sensor_msgs::msg::JointState::SharedPtr msg)
+  {
+    if(this->get_parameter("command_source").as_string()!="manual")return;
+    accept_posture(msg);
+  }
+  void accept_posture(const sensor_msgs::msg::JointState::SharedPtr msg)
   {
     // 获取互斥锁保护关节状态数据
     std::lock_guard<std::mutex> lock(joint_mutex_);
@@ -664,6 +706,10 @@ private:
       // 更新关节数据
       if (joint_height_idx != -1 && joint_roll_idx != -1 && joint_pitching_idx != -1) 
       {
+        if(size_t(joint_height_idx)>=msg->position.size() || size_t(joint_roll_idx)>=msg->position.size() ||
+           size_t(joint_pitching_idx)>=msg->position.size())return;
+        if(!std::isfinite(msg->position[joint_height_idx]) || !std::isfinite(msg->position[joint_roll_idx]) ||
+           !std::isfinite(msg->position[joint_pitching_idx]))return;
         joint_positions_[0] = msg->position[joint_height_idx];
         joint_positions_[1] = msg->position[joint_roll_idx];
         joint_positions_[2] = msg->position[joint_pitching_idx];
@@ -1017,6 +1063,9 @@ private:
   Time_dt_t COD_vel_dt;
   Time_dt_t COD_posture_dt;
 
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr nav_vel_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr nav_posture_sub_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr source_callback_;
   ComWheelLegged_t ComWheelLegged;
   ComWheelLegged_t get_ComWheelLegged;
 

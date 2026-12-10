@@ -1,0 +1,4 @@
+# Mount of camera_link in the physical robot base_link (m, xyzw).
+# Measure these values after changing the camera bracket; used by every live chain.
+base_camera_xyz: [0.096, 0.0, 0.290]
+base_camera_quaternion: [0.0, 0.0, 0.0, 1.0]

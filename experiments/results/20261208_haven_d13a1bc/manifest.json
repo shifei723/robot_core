@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "release": "20261208_haven_d13a1bc",
+  "algorithm_commit": "d13a1bcfd26a7fc3190d3d651220d5bbf578d860",
+  "created_utc": "2026-12-08T07:07:42.943563+00:00",
+  "counts": {
+    "static": 24,
+    "dynamic": 30,
+    "indoor": 24,
+    "height": 6
+  },
+  "current_total": 84,
+  "figure_groups": 10,
+  "independent_panels": 36,
+  "fonts": {
+    "chinese": "Songti SC",
+    "chinese_face": "STSongti-SC-Regular",
+    "latin_digits": "Times New Roman",
+    "selection": "SimSun/Times New Roman preferred; installed serif fonts used as fallback"
+  },
+  "current_only": true,
+  "scope": "Latest formal method comparisons only. No older version comparisons or debugging cohorts.",
+  "data_scope": "Per-run metrics, benchmark trajectories, six height traces, and the prescribed indoor representative. All figure inputs are included.",
+  "source_roots": {
+    "report": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/output/haven_unified_retest_20261208/navigation_paper_results_20261208",
+    "study": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/output/haven_unified_retest_20261208/formal_v2",
+    "height": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/output/haven_unified_retest_20261208/height_suite"
+  },
+  "excluded": "Original sensor bags, full per-frame intermediate logs, map DBs, repeated PCD maps, rendering caches and system fonts."
+}

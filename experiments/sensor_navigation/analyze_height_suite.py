@@ -44,11 +44,12 @@ def height_diagnosis(run, out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('suite', type=Path)
+    ap.add_argument('--mapping', type=Path, help='Override the recorded map path across host/container mounts')
     args = ap.parse_args()
     suite = args.suite
     frozen = json.loads((suite / 'protocol.json').read_text())
     cfg = frozen['protocol']
-    mapping = Path(frozen['mapping'])
+    mapping = args.mapping or Path(frozen['mapping'])
     if not mapping.exists() and str(mapping).startswith('/repo/'):
         mapping = Path(__file__).resolve().parents[2] / mapping.relative_to('/repo')
     goal = json.loads((mapping / 'recorded_goal.json').read_text())

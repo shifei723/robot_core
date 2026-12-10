@@ -1,0 +1,10 @@
+{
+  "beam_clearance": 0.68,
+  "nominal_leg_height": 0.32,
+  "execution_model": "dynamics",
+  "scene_style": "indoor",
+  "height_policy": "adaptive",
+  "fixed_leg_height": 0.18,
+  "fixed_height_band": 0.015,
+  "usage": "simulator configuration only; not loaded by planning or localization"
+}

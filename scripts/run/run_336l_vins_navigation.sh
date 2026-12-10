@@ -15,6 +15,7 @@ set +u
 source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 
 LOG_DIR=/tmp/vins_336l_navigation_logs
+source "$ROBOT_CORE/scripts/lib/navigation_processes.sh"
 LOC="$ROBOT_CORE/scripts/run/run_336l_vins_localization.sh"
 if [ -d "$ROBOT_CORE/install/ws_nav" ]; then
     WS_NAV="$ROBOT_CORE/install/ws_nav"
@@ -23,7 +24,8 @@ elif [ -d "$ROBOT_CORE/install/haven" ]; then
 else
     WS_NAV="$ROBOT_CORE/install/ws_nav"
 fi
-MAP_DIR=$ROBOT_CORE/data/rtabmap_maps
+MAP_DIR=${MAP_DIR:-$ROBOT_CORE/data/rtabmap_maps}
+NAV_DB=${DB:-$MAP_DIR/rtabmap_336l_vins_v2.db}
 RVIZ_CFG=${RVIZ_CFG:-$MAP_DIR/vins_nav.rviz}
 
 ROBOT_MODEL=${ROBOT_MODEL:-slash}
@@ -40,9 +42,9 @@ else
     GEOMETRIC_PERCEPTION=${GEOMETRIC_PERCEPTION:-true}
 fi
 YOLO_ASSIST=${YOLO_ASSIST:-1}
-PERSON_ONLY=${PERSON_ONLY:-1}
+PERSON_ONLY=${PERSON_ONLY:-0}
 GEOMETRIC_GROUND_Z=${GEOMETRIC_GROUND_Z:-0.0}
-STATIC_PRIOR=${STATIC_PRIOR:-false}
+STATIC_PRIOR=${STATIC_PRIOR:-true}
 STATIC_PRIOR_TOPIC=${STATIC_PRIOR_TOPIC:-/cloud_obstacles}
 STATIC_PRIOR_PCD=${STATIC_PRIOR_PCD:-}
 STATIC_PRIOR_FRAME=${STATIC_PRIOR_FRAME:-map}
@@ -71,6 +73,9 @@ REAL_MAX_ACC=${REAL_MAX_ACC:-0.3}
 REAL_MAX_VYAW=${REAL_MAX_VYAW:-0.5}
 KEYPOINTS_FILE=${KEYPOINTS_FILE:-}
 ODOM_BASE_TOPIC=/odometry_base
+VINS_SRC_CFG=${VINS_CONFIG:-$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336l/vins.yaml}
+export CALIBRATION_FILE=${CALIBRATION_FILE:-$(dirname "$VINS_SRC_CFG")/calibration.json}
+export SLASH_336L_MOUNT=${SLASH_336L_MOUNT:-$ROBOT_CORE/scripts/config/slash_336l_mount.yaml}
 export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libusb-1.0.so.0
 
 need_source() {
@@ -92,19 +97,19 @@ need_source() {
 }
 
 wait_node() {
-    local node=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    local node=$1 deadline=$((SECONDS + $2))
     while [ "$SECONDS" -lt "$deadline" ]; do
         navigation_ros_list node | grep -qx "$node" && return 0
-        sleep 0.5
+        sleep 0.25
     done
     return 1
 }
 
 wait_topic() {
-    local t=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    local topic=$1 deadline=$((SECONDS + $2))
     while [ "$SECONDS" -lt "$deadline" ]; do
-        navigation_ros_list topic | grep -qx "$t" && return 0
-        sleep 0.5
+        navigation_ros_list topic | grep -qx "$topic" && return 0
+        sleep 0.25
     done
     return 1
 }
@@ -119,10 +124,10 @@ wait_gone() {
 }
 
 loc_running() {
-    wait_node /rtabmap 30 && wait_topic "$ODOM_BASE_TOPIC" 30
+    navigation_ros_list node | grep -qx /rtabmap && navigation_ros_list topic | grep -qx "$ODOM_BASE_TOPIC"
 }
 
-NAV_COMPONENTS=(perception_imu_base.py yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py slash_leg_controller.py robot_state_publisher "rviz2.*vins_nav.rviz")
+NAV_COMPONENTS=(slash_leg_height_feedback.py navigation_command_gate.py navigation_prior_bridge.py perception_imu_base.py yolo_semantics.py detector_node onboard_to_frs_bridge.py navigation_prior_map geometric_obstacles_node "haven_planner run.launch.py" haven_planner_node closed_loop_controller open_loop_controller goal_frame_bridge.py leg_height_to_posture.py slash_leg_controller.py robot_state_publisher "rviz2.*vins_nav.rviz")
 
 case "$1" in
 status)
@@ -147,19 +152,15 @@ stop)
     KEEP_LOC=0
     for a in "$@"; do [ "$a" = "--keep-loc" ] && KEEP_LOC=1; done
     echo "停止 336L 规划器..."
-    for pat in "${NAV_COMPONENTS[@]}"; do
-        pkill -f "$pat" 2>/dev/null
-    done
-    for pat in "${NAV_COMPONENTS[@]}"; do
-        if ! wait_gone "[${pat:0:1}]${pat:1}" 10; then
-            pkill -9 -f "[${pat:0:1}]${pat:1}" 2>/dev/null
-        fi
-    done
+    # Latch the single actuator outlet before stopping its upstream publishers.
+    timeout --signal=TERM --kill-after=1s 3s ros2 service call /navigation/stop std_srvs/srv/Trigger '{}' >/dev/null 2>&1 || true
+    managed_nav_stop
     if [ "$KEEP_LOC" = "1" ]; then
         echo "  规划器已停止（定位保留）"
     else
         bash "$LOC" stop
     fi
+    echo "底盘保持导航安全输入；切回手动：ros2 param set /wl_base_node command_source manual"
     exit 0
     ;;
 esac
@@ -173,11 +174,18 @@ done
 
 need_source
 check_inputs() {
-    timeout --signal=TERM --kill-after=1s 18s /usr/bin/python3 "$ROBOT_CORE/scripts/run/check_navigation_inputs.py" "$REAL_DEPTH_TOPIC"
+    local args=("$REAL_DEPTH_TOPIC" --camera-info "$REAL_CAMERA_INFO" --require-leg --expected-db "$NAV_DB")
+    [ -n "${CALIBRATION_FILE:-}" ] && args+=(--calibration "$CALIBRATION_FILE" --mount "${SLASH_336L_MOUNT:-$ROBOT_CORE/scripts/config/slash_336l_mount.yaml}")
+    [ "$DEPTH_REGISTRATION" = true ] && args+=(--registered)
+    if [ "${1:-}" = full ]; then
+        args+=(--full --odom "${DETECTOR_ODOM_TOPIC:-/odometry_imu_base}")
+        [ "$STATIC_PRIOR" = true ] && args+=(--require-prior)
+    fi
+    timeout --signal=TERM --kill-after=1s 20s /usr/bin/python3 "$ROBOT_CORE/scripts/run/check_navigation_inputs.py" "${args[@]}"
 }
 # Do not launch a second controller or erase logs on repeated invocations.
 if pgrep -f "^$WS_NAV/haven_planner/lib/haven_planner/haven_planner_node( |$)" >/dev/null; then
-    if wait_node /haven_planner_node 20 && wait_node /closed_loop_controller 20 && wait_node /goal_frame_bridge 20 && check_inputs; then
+    if wait_node /haven_planner_node 20 && wait_node /closed_loop_controller 20 && wait_node /goal_frame_bridge 20 && check_inputs full; then
         echo "[已运行] HAVEN-Planner、控制器及目标桥接已就绪，保留现有节点与日志"
         exit 0
     fi
@@ -191,12 +199,29 @@ if compgen -G "$LOG_DIR/*.log" >/dev/null; then
     mv "$LOG_DIR"/*.log "$_archive/"
 fi
 
+export REQUIRE_LEG_HEIGHT=true
+CAMERA_SERIAL=${CAMERA_SERIAL:-CPC87630003A}
+VINS_SRC_CFG=${VINS_CONFIG:-$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336l/vins.yaml}
+source "$ROBOT_CORE/scripts/lib/navigation_336l_geometry.sh"
+if ! prepare_336l_geometry; then
+    echo "[失败] 导航标定不存在或与相机序列号不匹配；先生成 336L 标定"
+    exit 1
+fi
+NAV_GEOMETRY_PARAMS="$GEOMETRY_PARAMS"
+export CALIBRATION_FILE=${CALIBRATION_FILE:-$(dirname "$VINS_SRC_CFG")/calibration.json}
+
 echo "============================================"
 echo " 336L + VINS+rtabmap + 动态感知 + HAVEN-Planner"
 echo " 动态感知: onboard=$ONBOARD_DETECTOR geometric=$GEOMETRIC_PERCEPTION | 深度话题: $REAL_DEPTH_TOPIC"
 echo " 限速: vel=$REAL_MAX_VEL acc=$REAL_MAX_ACC vyaw=$REAL_MAX_VYAW"
 echo " 日志目录: $LOG_DIR"
 echo "============================================"
+
+# Publish actual FK before localization can anchor z; no commands are emitted.
+if ! wait_node /slash_leg_height_feedback 2; then
+    managed_nav_start /usr/bin/python3 "$ROBOT_CORE/navigation/HAVEN-Planner/src/planner/plan_manage/scripts/slash_leg_height_feedback.py" \
+        > "$LOG_DIR/leg_height_feedback.log" 2>&1 &
+fi
 
 if loc_running; then
     echo "[1/2] 336L 定位链路已在运行，直接复用"
@@ -228,7 +253,7 @@ _DETECTOR_YAML_SRC="$ROBOT_CORE/perception/visual_dynamic_perception/runtime/336
 _DETECTOR_BIN="$ROBOT_CORE/install/ws_perception/onboard_detector/lib/onboard_detector/detector_node"
 if { [ "$ONBOARD_DETECTOR" = "true" ] || [ "$GEOMETRIC_PERCEPTION" = "true" ]; } && [ "$YOLO_ASSIST" = "1" ] && [ -f "$_CALIB_JSON" ]; then
     echo "[1b/2] 启动 BPU YOLO11n 语义辅助 (PERSON_ONLY=$PERSON_ONLY)..."
-    PERSON_ONLY="$PERSON_ONLY" nohup /usr/bin/python3 -u \
+    PERSON_ONLY="$PERSON_ONLY" managed_nav_start /usr/bin/python3 -u \
         "$ROBOT_CORE/perception/visual_dynamic_perception/scripts/yolo_semantics.py" \
         --calibration "$_CALIB_JSON" \
         > "$LOG_DIR/yolo.log" 2>&1 &
@@ -238,12 +263,12 @@ if { [ "$ONBOARD_DETECTOR" = "true" ] || [ "$GEOMETRIC_PERCEPTION" = "true" ]; }
     fi
 fi
 
-if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECTOR_YAML_SRC" ]; then
     _DETECTOR_ODOM_TOPIC="${DETECTOR_ODOM_TOPIC:-/odometry_imu_base}"
     if [ "$_DETECTOR_ODOM_TOPIC" = "/odometry_imu_base" ]; then
-        if ! pgrep -f "[p]erception_imu_base.py" >/dev/null; then
-            nohup /usr/bin/python3 "$ROBOT_CORE/tools/perception_imu_base.py" --ros-args \
+        if ! wait_node /perception_imu_base 2; then
+            managed_nav_start /usr/bin/python3 "$ROBOT_CORE/tools/perception_imu_base.py" --ros-args \
                 -p odom_topic:="${PERCEPTION_IMU_TOPIC:-/imu_propagate}" \
+                --params-file "$NAV_GEOMETRY_PARAMS" \
                 -p reference_raw_topic:="${ODOM_TOPIC:-/odometry}" \
                 -p reference_base_topic:="$ODOM_BASE_TOPIC" \
                 > "$LOG_DIR/perception_imu_base.log" 2>&1 &
@@ -254,6 +279,10 @@ if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECT
         fi
     fi
     export DETECTOR_ODOM_TOPIC="$_DETECTOR_ODOM_TOPIC"
+if [ "$ONBOARD_DETECTOR" = "true" ] && { [ ! -x "$_DETECTOR_BIN" ] || [ ! -f "$_DETECTOR_YAML_SRC" ]; }; then
+    echo "[失败] onboard_detector 或实时标定配置缺失，禁止启动导航"; exit 1
+fi
+if [ "$ONBOARD_DETECTOR" = "true" ] && [ -x "$_DETECTOR_BIN" ] && [ -f "$_DETECTOR_YAML_SRC" ]; then
     echo "[1c/2] 启动 onboard_detector + FRS 桥接 ($_DETECTOR_ODOM_TOPIC -> /dynamic_obstacles/tracks；缓存匹配真实位姿，不插值；语义按源时间对齐)..."
     /usr/bin/python3 - "$_DETECTOR_YAML_SRC" "$LOG_DIR/detector.yaml" "$_SEMANTIC_ASSIST" "$_REQUIRE_SEMANTIC" "$DEPTH_REGISTRATION" <<'PY'
 import os, sys, yaml
@@ -267,7 +296,7 @@ p['pose_match_tolerance'] = 0.01
 p['depth_pose_max_wait'] = 0.28
 p['max_observation_age'] = 0.30
 p['semantic_time_cache'] = sem
-p['person_aware_association'] = sem and os.environ.get('PERSON_ONLY', '1') == '1'
+p['person_aware_association'] = sem
 p['recent_motion_resume'] = sem
 p['exact_depth_odom_sync'] = False
 p['ground_filter_enabled'] = os.environ.get('GROUND_FILTER_ENABLED', 'true').lower() in ('1', 'true', 'yes')
@@ -282,11 +311,17 @@ p['semantic_assist'] = sem
 p['require_semantic_support'] = req
 open(dst, 'w').write(yaml.safe_dump(cfg, sort_keys=False))
 PY
+    _geometry_args=(--calibration "$_CALIB_JSON" --mount "$SLASH_336L_MOUNT" --serial "$CAMERA_SERIAL" --output "$NAV_GEOMETRY_PARAMS" --detector "$LOG_DIR/detector.yaml")
+    [ "$DEPTH_REGISTRATION" = "true" ] && _geometry_args+=(--registered)
+    if ! /usr/bin/python3 "$ROBOT_CORE/tools/prepare_336l_navigation.py" "${_geometry_args[@]}" > "$LOG_DIR/detector_geometry.json"; then
+        echo "[失败] 检测与规划外参无法统一"; exit 1
+    fi
     echo "      地面过滤：GROUND_FILTER_MODE=map_prior（默认），先验话题 ${GROUND_MAP_TOPIC:-/cloud_ground}"
-    nohup "$_DETECTOR_BIN" --ros-args --params-file "$LOG_DIR/detector.yaml" \
+    managed_nav_start "$_DETECTOR_BIN" --ros-args --params-file "$LOG_DIR/detector.yaml" \
         > "$LOG_DIR/detector.log" 2>&1 &
-    nohup /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" --ros-args \
+    managed_nav_start /usr/bin/python3 "$ROBOT_CORE/tools/onboard_to_frs_bridge.py" --ros-args \
         -p unknown_seconds:=0.3 \
+        -p depth_topic:="$REAL_DEPTH_TOPIC" -p camera_info_topic:="$REAL_CAMERA_INFO" \
         -p free_space_pose_source:=high_rate \
         -p clear_pose_topic:="$_DETECTOR_ODOM_TOPIC" \
         > "$LOG_DIR/frs_bridge.log" 2>&1 &
@@ -306,6 +341,9 @@ LAUNCH_ARGS=(
     geometric_ground_z:="$GEOMETRIC_GROUND_Z"
     geometric_semantic_assist:="$_SEMANTIC_ASSIST"
     geometric_require_semantic_support:="$_REQUIRE_SEMANTIC"
+    real_odometry_topic:="${DETECTOR_ODOM_TOPIC:-/odometry_imu_base}"
+    real_geometry_params:="$NAV_GEOMETRY_PARAMS"
+    real_camera_info:="$REAL_CAMERA_INFO"
     real_depth_topic:="$REAL_DEPTH_TOPIC"
     real_fx:="$REAL_FX"
     real_fy:="$REAL_FY"
@@ -334,14 +372,20 @@ if [ "$NAVI_MODE" = "2" ]; then
     LAUNCH_ARGS+=(keypoints_file:="$KEYPOINTS_FILE")
 fi
 
-nohup ros2 launch haven_planner run.launch.py "${LAUNCH_ARGS[@]}" \
+managed_nav_start ros2 launch haven_planner run.launch.py "${LAUNCH_ARGS[@]}" \
     > "$LOG_DIR/planner.log" 2>&1 &
 
 if ! wait_node /haven_planner_node 60; then
     echo "      [失败] haven_planner_node 未就绪，查看 $LOG_DIR/planner.log"
     exit 1
 fi
-echo "      规划器已启动"
+if ! timeout --signal=TERM --kill-after=1s 5s ros2 param set /wl_base_node command_source navigation; then
+    echo "[失败] 底盘未支持导航安全出口；需要编译新版 wheeled_legged_pkg 并启动底盘。安全门仍保持停车"; exit 1
+fi
+if ! check_inputs full; then
+    echo "[失败] 导航闭环尚未就绪，命令安全门保持停车；请查看 $LOG_DIR"; exit 1
+fi
+echo "      规划、感知、地图及底盘安全门已就绪"
 wait_topic /planner/goal_world 20 && echo "      目标点桥接就绪：/goal_pose(map) → world" || true
 
 if [ "$USE_RVIZ" = "1" ]; then
@@ -353,7 +397,7 @@ if [ "$USE_RVIZ" = "1" ]; then
         if DISPLAY="$_n" timeout 3 xset q >/dev/null 2>&1; then _disp="$_n"; break; fi
     done
     export DISPLAY=${_disp:-:0}
-    nohup rviz2 -d "$RVIZ_CFG" > "$LOG_DIR/rviz.log" 2>&1 &
+    managed_nav_start rviz2 -d "$RVIZ_CFG" > "$LOG_DIR/rviz.log" 2>&1 &
 fi
 
 echo ""

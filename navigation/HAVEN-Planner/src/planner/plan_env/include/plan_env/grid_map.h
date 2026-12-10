@@ -344,7 +344,10 @@ private:
 
   rclcpp::Node* node_{nullptr};
   int dynamic_mask_sentinel_{-1};
-  bool skip_invalid_depth_{false};
+  std::vector<uint8_t> prior_last_data_;
+  uint32_t prior_last_point_step_{0};
+  bool skip_invalid_depth_{true};
+  double input_max_age_{.3}, pose_match_tolerance_{.02};
   bool require_camera_info_{false};
   sensor_msgs::msg::CameraInfo::ConstSharedPtr camera_info_;
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr camera_info_sub_;

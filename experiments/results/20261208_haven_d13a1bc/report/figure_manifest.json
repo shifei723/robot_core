@@ -1,0 +1,65 @@
+{
+  "fonts": {
+    "chinese": "Songti SC",
+    "chinese_face": "STSongti-SC-Regular",
+    "latin_digits": "Times New Roman",
+    "selection": "SimSun/Times New Roman preferred; installed serif fonts used as fallback"
+  },
+  "figures": [
+    {
+      "name": "01_outcome_overview",
+      "title": "正式对比：全部运行的终止状态",
+      "caption": "三类任务分别统计，不合并成功率。每根柱保留所有计划运行；当前无超时。高度专项单独展示。"
+    },
+    {
+      "name": "02_static_paths",
+      "title": "静态 BARN：六张地图的全部重复轨迹",
+      "caption": "同一方法固定颜色，线型区分两次重复，空心符号帮助区分重合轨迹。灰色为场景几何；目标圆半径为评测采用的 1 m。轨迹点未平移或平滑。"
+    },
+    {
+      "name": "03_static_metrics",
+      "title": "静态 BARN：逐地图配对结果",
+      "caption": "每个点对应一次运行；竖线为两次重复的取值范围，短横线为均值。所有 24 次均到达；不把地图间差异作为算法随机波动。"
+    },
+    {
+      "name": "04_dynamic_metrics",
+      "title": "动态 DynaBARN：安全、效率与停留",
+      "caption": "每方法共 6 次（3 个初相位×2 次重复）。用时仅展示到达者；没有到达的 MPPI 不填零用时。低速停留按原评测阈值统计，不等同于冻结或风险停车。碰撞终止运行的停留时间也保留。"
+    },
+    {
+      "name": "05_dynamic_paths",
+      "title": "动态 DynaBARN：不同初相位的全部真实轨迹",
+      "caption": "每行包含 5 个方法各 2 次重复；叉号为接触终止位置。横纵坐标等比例。轨迹使用仿真真值作离线评价，非导航输入。"
+    },
+    {
+      "name": "06_indoor_comparison",
+      "title": "室内全流程：四种策略、三档障碍速度",
+      "caption": "共 24 次，全部完成任务。每个点对应一次运行，短横为两次重复均值。风险停车按控制器在线状态定义，不将所有静止时段解释为冻结；本组完整方案并非最快。"
+    },
+    {
+      "name": "07_indoor_process",
+      "title": "室内代表运行：四阶段交互与高度调节",
+      "caption": "按实验前指定的完整方案、0.22 m/s、第 1 次运行取事件帧；FRS 框直接读取记录，未旋转或缩放。蓝色机器人为位置和朝向符号，非 XML 外形；本实验采用理想位姿、射线深度及运动学执行。"
+    },
+    {
+      "name": "08_indoor_response",
+      "title": "室内代表运行：运动、高度与控制状态",
+      "caption": "I—IV 对应过程图四个事件帧。水平净距由障碍真值离线计算，控制状态为在线记录。转向和风险停车分开表示；横梁垂向净空见高度对照图。"
+    },
+    {
+      "name": "09_height_response",
+      "title": "MuJoCo 接触动力学：三种高度策略",
+      "caption": "6 次运行采用同一预建传感器地图、VINS 与重定位链路；真值仅用于传感器仿真和离线评价。梁底 0.68 m；(a) 为规划保守包络而非精确 CAD 表面。固定正常高度两次无运动指令退出，曲线仍保留。"
+    },
+    {
+      "name": "10_height_outcomes",
+      "title": "高度专项：通行、恢复与几何评价",
+      "caption": "固定低高度通行成功但按设计不恢复高度，不将其表述为导航失败。未进入梁下的运行不填零净空；所有 6 次均无接触。"
+    }
+  ],
+  "source_bundle": "data",
+  "current_count": 78,
+  "height_count": 6,
+  "historical_catalog_count": 0,
+  "renderer_sha256": "fe4f0605ad49520b0fa40c0d3777c7694112832f3d9b6f0a801ef26382c554a9"
+}

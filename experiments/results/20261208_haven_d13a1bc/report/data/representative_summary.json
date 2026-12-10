@@ -1,0 +1,290 @@
+{
+  "case": "indoor_turn_height",
+  "reached": true,
+  "collision": false,
+  "error": null,
+  "ground_truth_input_to_tracker": false,
+  "prebuilt_static_map": true,
+  "shifted_map_frame": false,
+  "plant": "planar kinematics; ideal odometry, pinhole raycast depth; no contact physics or VINS estimator",
+  "arrival_criterion": "distance < 0.16 m AND speed < 0.01 m/s AND controller GOAL_REACHED AND abs(base_z-0.2822) <= 0.008",
+  "goal": [
+    4.0,
+    4.7
+  ],
+  "camera_intrinsics": [
+    170.0,
+    170.0,
+    160.0,
+    90.0
+  ],
+  "sensor_size": [
+    320,
+    180
+  ],
+  "static_boxes": [
+    [
+      [
+        -2.0,
+        -1.65,
+        0.0
+      ],
+      [
+        5.65,
+        -1.55,
+        2.0
+      ]
+    ],
+    [
+      [
+        -2.0,
+        1.55,
+        0.0
+      ],
+      [
+        2.45,
+        1.65,
+        2.0
+      ]
+    ],
+    [
+      [
+        2.35,
+        1.55,
+        0.0
+      ],
+      [
+        2.45,
+        6.0,
+        2.0
+      ]
+    ],
+    [
+      [
+        5.55,
+        -1.65,
+        0.0
+      ],
+      [
+        5.65,
+        6.0,
+        2.0
+      ]
+    ],
+    [
+      [
+        2.35,
+        5.9,
+        0.0
+      ],
+      [
+        5.65,
+        6.0,
+        2.0
+      ]
+    ],
+    [
+      [
+        2.45,
+        2.2,
+        0.6
+      ],
+      [
+        5.55,
+        2.8,
+        0.9
+      ]
+    ]
+  ],
+  "scene_reference": {
+    "path": "/repo/navigation/HAVEN-Planner/src/planner/plan_manage/config/simulator.yaml",
+    "sha256": "047ce0d6b12a42eebdac5a7236bff46d0dcca179517dd565713ce017630d8b0b",
+    "beam_clearance": 0.6,
+    "beam_depth": 0.6,
+    "motion": "Bounded stop-to-stop motion; simultaneous opposing crossings at the turn"
+  },
+  "scenario_sha256": "41301dcfc85aa87732cf82a43ad7bab33c4dcf13a6cc354c3be4f3377c69008d",
+  "actor_motion": {
+    "acceleration": 0.4,
+    "corner_pause": 0.25
+  },
+  "experiment_parameters": {
+    "height_spatial_tracking": true,
+    "indoor_scenario": "dual_crossing",
+    "beam_clearance": 0.6,
+    "goal_height_tolerance": 0.008,
+    "record_period": 0.05,
+    "search_budget": 0.1,
+    "minimum_leg_height": 0.14,
+    "search_heuristic": 1.8,
+    "robot_speed": 0.5,
+    "robot_yaw_rate": 1.0,
+    "robot_acceleration": 0.5,
+    "tracking_acceleration": 0.5,
+    "robot_braking": 0.5,
+    "coast_timeout": 1.0,
+    "timing_policy": "soft",
+    "prediction": "frs",
+    "frs_weight": 2.0,
+    "spatial_weight": 0.5,
+    "camera_focal": 170.0,
+    "encounter_end_y": 1.1,
+    "measurement_sigma": 0.06,
+    "accel_sigma": 0.8,
+    "encounter_trigger_x": 0.6,
+    "encounter_x": 1.8,
+    "encounter_speed": 0.22,
+    "encounter_side": 1.1
+  },
+  "multi_specs": [
+    {
+      "id": "truth_0",
+      "waypoints": [
+        [
+          1.8,
+          -1.1
+        ],
+        [
+          1.8,
+          0.8
+        ]
+      ],
+      "speed": 0.22,
+      "trigger_axis": 0,
+      "trigger_value": 0.5
+    },
+    {
+      "id": "truth_1",
+      "waypoints": [
+        [
+          2.9,
+          1.5
+        ],
+        [
+          4.85,
+          1.5
+        ]
+      ],
+      "speed": 0.22,
+      "trigger_axis": 1,
+      "trigger_value": 0.2
+    },
+    {
+      "id": "truth_2",
+      "waypoints": [
+        [
+          4.85,
+          3.1
+        ],
+        [
+          2.9,
+          3.1
+        ]
+      ],
+      "speed": 0.22,
+      "trigger_axis": 1,
+      "trigger_value": 0.4
+    }
+  ],
+  "multi_onsets": {
+    "truth_0": {
+      "t": 4.773605597001733,
+      "pose": [
+        0.5002838872610329,
+        0.0,
+        0.0
+      ],
+      "v": 0.5,
+      "w": 0.0
+    },
+    "truth_1": {
+      "t": 29.741776480994304,
+      "pose": [
+        3.974980762858899,
+        0.2002816090994572,
+        1.6084810433100936
+      ],
+      "v": 0.20822564266617838,
+      "w": 0.0540164989139994
+    },
+    "truth_2": {
+      "t": 30.55014855299669,
+      "pose": [
+        3.966020537977874,
+        0.4009683436295733,
+        1.6100067958985298
+      ],
+      "v": 0.3000161957770914,
+      "w": -0.032094825300120866
+    }
+  },
+  "tracker_sha256": "0929ab0ce67df056f784f3748d85e8643558283abe93054c675ec1ab9d2723cc",
+  "online_background_sha256": "a8aa2db5cdc0aece5d627062f17d305867d420dd2ab70d4764183943f09c5a9c",
+  "static_prior_sha256": "06a791a98ceac2c36e3020b3d688f64b234419037e5a2812646ef270046f4f5d",
+  "perception_node_sha256": "e1a51f5dc9fc3fb8f259c8a8703946c9e71bb10504eddbc4971ec973e43b8644",
+  "controller_sha256": "752240cb2697336c9c11ead4c0451b6a92d92c5ab518e4527efe52c5b5ae2c79",
+  "planner_sha256": "18490b1089e0b8413cc0daa26aaae7ab434231c81dbc12d6c22141f5239947dd",
+  "simulator_sha256": "c5771da7762120b49756051f0eda2618adcf89e8c6d9e147dd1338120d41e6ec",
+  "route_waypoints": [
+    [
+      4.0,
+      0.0
+    ],
+    [
+      4.0,
+      4.7
+    ]
+  ],
+  "waypoint_events": [
+    {
+      "t": 26.36334661800356,
+      "index": 0,
+      "pose": [
+        3.9514934888103874,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "goal_sent_at": 3.0028208599978825,
+  "encounter_onset": {
+    "t": 4.773605597001733,
+    "pose": [
+      0.5002838872610329,
+      0.0,
+      0.0
+    ],
+    "v": 0.5,
+    "w": 0.0
+  },
+  "goal_region_time": 61.97691935900366,
+  "position_stop_time": 63.061218527000165,
+  "arrival_time": 63.061218527000165,
+  "duration": 63.06138616100361,
+  "final_pose": [
+    3.9999575563260814,
+    4.692288073043502,
+    1.5651872261239435
+  ],
+  "min_clearance": 0.15000000000000008,
+  "plans": 9,
+  "map_messages": 979,
+  "track_messages": 803,
+  "decision_messages": 597,
+  "dynamic_ids": [
+    "obstacle_0",
+    "obstacle_2",
+    "obstacle_3"
+  ],
+  "unhealthy_frames": 8,
+  "frs_waits": 201,
+  "frs_slow": 4,
+  "height_validation": {
+    "min_leg_height": 0.14000000059604645,
+    "final_leg_height": 0.24703092873096466,
+    "min_beam_margin": 0.09929100553989406,
+    "beam_crossed": true,
+    "yaw_range": 1.6188975883921106
+  },
+  "combined_pass": true
+}

@@ -22,6 +22,7 @@ import copy
 import rclpy
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
+from std_msgs.msg import Bool
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -34,6 +35,7 @@ class GoalFrameBridge(Node):
     def __init__(self):
         super().__init__("goal_frame_bridge")
 
+        self.last_sample_stamp = None
         self.target_frame = self.declare_parameter("target_frame", "world").value
         self.tf_timeout = self.declare_parameter("tf_timeout", 0.3).value
         # 里程计静默多久算失联
@@ -46,6 +48,9 @@ class GoalFrameBridge(Node):
         self.last_sample_stamp = None
         self.enable_watchdog = self.declare_parameter("enable_watchdog", True).value
 
+        # RTAB-Map intentionally future-dates map->odom TF by tf_tolerance (100 ms).
+        self.map_tf_future_tolerance=float(self.declare_parameter("map_tf_future_tolerance",.2).value)
+        if not 0<=self.map_tf_future_tolerance<=.5:raise ValueError('Invalid map TF tolerance')
         self.track_goal_transform = self.declare_parameter("track_goal_transform", False).value
         self.goal_refresh_threshold = float(self.declare_parameter("goal_refresh_threshold", 0.04).value)
         self.goal_refresh_period = float(self.declare_parameter("goal_refresh_period", 0.25).value)
@@ -81,6 +86,7 @@ class GoalFrameBridge(Node):
             self.odom_sub = self.create_subscription(
                 Odometry, "body_pose", self._odom_callback, 10)
             self.cmd_vel_pub = self.create_publisher(Twist, "cmd_vel", 20)
+            self.safety_stop_pub = self.create_publisher(Bool, "/navigation/safety_stop", 1)
             self.watchdog_timer = self.create_timer(0.02, self._watchdog)
 
         self.get_logger().info(
@@ -154,6 +160,12 @@ class GoalFrameBridge(Node):
         goal.header.stamp.sec = 0
         goal.header.stamp.nanosec = 0
         try:
+            if goal.header.frame_id!=self.target_frame:
+                current_tf=self.tf_buffer.lookup_transform(self.target_frame,goal.header.frame_id,rclpy.time.Time())
+                stamp=current_tf.header.stamp.sec+current_tf.header.stamp.nanosec*1e-9
+                if stamp and not -self.map_tf_future_tolerance<=now.nanoseconds*1e-9-stamp<=.5:
+                    self.get_logger().warn('地图坐标校正TF已过期或超出允许的前置时间，暂停刷新目标',throttle_duration_sec=2.)
+                    return # Do not give stale map alignment a fresh task-reference heartbeat.
             out = goal if goal.header.frame_id == self.target_frame else self.tf_buffer.transform(
                 goal, self.target_frame, timeout=Duration(seconds=0.0))
         except Exception as exc:
@@ -186,7 +198,10 @@ class GoalFrameBridge(Node):
             return
 
         sample_stamp = msg.header.stamp.sec+msg.header.stamp.nanosec*1e-9
-        if sample_stamp <= 0.:sample_stamp = now.nanoseconds*1e-9
+        age=now.nanoseconds*1e-9-sample_stamp
+        if sample_stamp<=0 or age < -.05 or age>self.odom_timeout:
+            self._trip("里程计采样时间已过期或超前")
+            return
         if self.last_sample_stamp is not None and sample_stamp <= self.last_sample_stamp:
             return  # Reordered/duplicate poses cannot refresh the watchdog.
         jumped = False
@@ -205,7 +220,7 @@ class GoalFrameBridge(Node):
                 self.jump_anchor = (sample_stamp,cur)
         self.last_sample_stamp = sample_stamp
 
-        self.last_odom_time = now
+        self.last_odom_time = rclpy.time.Time.from_msg(msg.header.stamp)
         self.last_odom_pos = cur
 
         if self.diverged and not self.latched and not jumped:
@@ -214,12 +229,14 @@ class GoalFrameBridge(Node):
 
     def _watchdog(self):
         if self.last_odom_time is None:
-            return  # 首帧未到, 底盘可能还没上电, 不介入
+            self.safety_stop_pub.publish(Bool(data=True))
+            return
 
         age = (self.get_clock().now() - self.last_odom_time).nanoseconds * 1e-9
         if age > self.odom_timeout:
             self._trip(f"里程计已静默 {age:.2f}s")
 
+        self.safety_stop_pub.publish(Bool(data=self.diverged))
         if self.diverged:
             self.cmd_vel_pub.publish(Twist())  # 全零, 压住底盘
 

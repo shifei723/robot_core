@@ -1,0 +1,15 @@
+﻿task,method,runs,reached,collisions,timeouts,other_failures,mean_success_arrival_s,time_origin,full_task_success,height_recovered
+static,mppi,12,12,0,0,0,25.741666666666664,movement_start,,
+static,slash,12,12,0,0,0,24.216666666666665,movement_start,,
+dynamic,mppi,6,0,6,0,0,,movement_start,,
+dynamic,mpc_d_cbf,6,2,4,0,0,38.17,movement_start,,
+dynamic,frs_hard,6,2,4,0,0,57.64,movement_start,,
+dynamic,frs_soft,6,4,2,0,0,42.68,movement_start,,
+dynamic,frs_joint,6,6,0,0,0,44.25,movement_start,,
+indoor,cv_hard,6,6,0,0,0,65.03710005299945,goal_dispatch,,
+indoor,frs_hard,6,6,0,0,0,64.11365972766846,goal_dispatch,,
+indoor,soft_time,6,6,0,0,0,56.515951986497384,goal_dispatch,,
+indoor,full,6,6,0,0,0,61.149012445329085,goal_dispatch,,
+height,adaptive,2,2,0,,,17.937999999000002,goal_dispatch,2,2
+height,fixed_nominal,2,0,0,,,,goal_dispatch,0,0
+height,fixed_low,2,2,0,,,16.413999999,goal_dispatch,0,0

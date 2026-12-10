@@ -24,7 +24,14 @@ class PerceptionImuBase(OdomToTf):
     def reference(self,msg,is_base):
         stamp=msg.header.stamp.sec*1000000000+msg.header.stamp.nanosec
         cache=self.reference_base if is_base else self.reference_raw
-        cache[stamp]=(msg.header.frame_id,msg.pose.pose.position.z)
+        z=msg.pose.pose.position.z
+        if not is_base and self.geometry is not None:
+            p=msg.pose.pose.position;q=msg.pose.pose.orientation
+            try:
+                pose,_,_=self.geometry.base_state((p.x,p.y,p.z),(q.x,q.y,q.z,q.w),(0,0,0),(0,0,0))
+                z=float(pose[2,3])
+            except ValueError:return
+        cache[stamp]=(msg.header.frame_id,z)
         for old in sorted(cache)[:-32]:del cache[old]
         if stamp not in self.reference_raw or stamp not in self.reference_base:return
         raw_frame,z_raw=self.reference_raw[stamp];base_frame,z_base=self.reference_base[stamp]

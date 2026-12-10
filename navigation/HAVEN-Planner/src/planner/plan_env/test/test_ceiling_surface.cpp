@@ -69,6 +69,14 @@ TEST(CeilingSurface, MeasuredBoundsArePublishedAndVoxelOnlyHitsStayConservative)
   prior->publish(message(sample));spin(15);
   EXPECT_NEAR(map.queryCeilingHeight({sample.x(),sample.y(),.2},0,nullptr,0.,0.),.589922,2e-6)
     <<"prebuilt and live surfaces use the same lower-bound definition";
+  // The same cached cloud must be reclassified after the ground reference moves.
+  map.setGroundZ(.6);
+  prior->publish(message(sample));spin(10);
+  map.setGroundZ(0.);
+  EXPECT_TRUE(std::isinf(map.queryCeilingHeight({sample.x(),sample.y(),.2},0,nullptr,0.,0.)))
+    <<"old prior voxels survived reclassification against a new ground height";
+  prior->publish(message(sample));spin(10);
+  EXPECT_NEAR(map.queryCeilingHeight({sample.x(),sample.y(),.2},0,nullptr,0.,0.),.589922,2e-6);
   // A prior confidence bound can sit just below a voxel boundary while a
   // slightly lower live return lies in the prior's raw surface cell. That
   // cell must still be scanned, rather than stopping at the prior bound.

@@ -54,7 +54,7 @@ class LegHeightToPosture(Node):
 
         self.height_sub = self.create_subscription(
             Float32, "leg_height_cmd", self._height_callback, 10)
-        self.posture_pub = self.create_publisher(JointState, "/cmd_posture", 10)
+        self.posture_pub = self.create_publisher(JointState, "cmd_posture", 10)
         self.timer = self.create_timer(1.0 / self.rate, self._publish)
 
         self.get_logger().info(

@@ -70,7 +70,7 @@ class SlashLegController(Node):
 
         # 发布
         self.joint_pub = self.create_publisher(JointState, "joint_states", 10)
-        self.leg_height_pub = self.create_publisher(Float32, "/robot/leg_height", 10)
+        self.leg_height_pub = self.create_publisher(Float32, "/robot/leg_height", 10) if self.declare_parameter("publish_height_feedback", True).value else None
 
         # 定时器 (50Hz 控制环)
         dt = 1.0 / max(1.0, self.ctrl_rate)
@@ -139,7 +139,7 @@ class SlashLegController(Node):
 
         h_msg = Float32()
         h_msg.data = float(self.current_h)
-        self.leg_height_pub.publish(h_msg)
+        if self.leg_height_pub is not None:self.leg_height_pub.publish(h_msg)
 
     def _height_callback(self, msg: Float32):
         """接收腿高指令 (米)

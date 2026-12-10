@@ -54,7 +54,7 @@ install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME} OPTIONAL)
 install(FILES launch/default.rviz launch/slash.rviz DESTINATION share/${PROJECT_NAME}/rviz OPTIONAL)
 install(PROGRAMS scripts/keypoint_recorder.py scripts/slash_leg_controller.py scripts/leg_height_control.py scripts/ground_plane_publisher.py scripts/leg_height_gui.py
-  scripts/leg_height_to_posture.py scripts/goal_frame_bridge.py scripts/height_experiment_goal.py
+  scripts/slash_leg_height_feedback.py scripts/navigation_command_gate.py scripts/navigation_prior_bridge.py scripts/leg_height_to_posture.py scripts/goal_frame_bridge.py scripts/height_experiment_goal.py
   DESTINATION lib/${PROJECT_NAME} OPTIONAL)
 
 if(BUILD_TESTING)

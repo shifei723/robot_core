@@ -46,7 +46,12 @@ class OdomWatchdog(unittest.TestCase):
   root=Path(__file__).resolve().parents[2]
   spec=importlib.util.spec_from_file_location('tested_goal_bridge',root/'navigation/HAVEN-Planner/src/planner/plan_manage/scripts/goal_frame_bridge.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
   rclpy.init();node=module.GoalFrameBridge()
+  # Use a controlled ROS clock: synthetic sample times must not bypass the new age guard.
+  from types import SimpleNamespace
+  clock_now=[rclpy.time.Time(seconds=100)]
+  node.get_clock=lambda:SimpleNamespace(now=lambda:clock_now[0])
   def sample(sec,nanosec,x):
+   clock_now[0]=rclpy.time.Time(seconds=sec,nanoseconds=nanosec)
    m=Odometry();m.header.stamp.sec=sec;m.header.stamp.nanosec=nanosec;m.pose.pose.position.x=x;node._odom_callback(m)
   try:
    sample(100,0,0.);sample(100,4000000,.03);self.assertFalse(node.diverged)

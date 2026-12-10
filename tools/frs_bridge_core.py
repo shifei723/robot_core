@@ -86,7 +86,7 @@ class BridgeCore:
                 except (ValueError,np.linalg.LinAlgError):continue
             valid.append(o)
         # Only a genuinely supported current observation prevents handover of its ID.
-        trusted={o.id for o in valid if not o.coast and o.semantic!=0 and (frame_stamp is None or frame_stamp-o.stamp<=.05)}
+        trusted={o.id for o in valid if not o.coast and (o.semantic!=0 or o.dynamic) and (frame_stamp is None or frame_stamp-o.stamp<=.05)}
         incoming={o.id:o for o in valid}
         for o in valid:
             t=self.tracks.get(o.id)
@@ -95,7 +95,7 @@ class BridgeCore:
                 t=self.tracks[o.id]=Track(o.id)
             if o.stamp<=t.last_source+1e-6:continue
             changed=True;t.last_source=o.stamp;t.last_semantic=o.semantic
-            real=not o.coast and o.semantic!=0
+            real=not o.coast and (o.semantic!=0 or o.dynamic)
             if not real:
                 # Keep the last actual state and age it once. A KF coast is not a measurement.
                 continue

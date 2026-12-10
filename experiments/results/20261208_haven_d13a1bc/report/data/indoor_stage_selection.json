@@ -1,0 +1,25 @@
+{
+  "source": "/home/robotx-2/ws_tianji_sharpa/temp/robot_core/output/haven_unified_retest_20261208/formal_v2/indoor/full_v0.22_r0/summary.json",
+  "indices": [
+    183,
+    742,
+    1083,
+    1753
+  ],
+  "times_since_goal": [
+    6.048024924995843,
+    33.75923402000626,
+    50.60878608300118,
+    60.05839766700228
+  ],
+  "titles": [
+    "首次交互",
+    "转弯后双目标交互",
+    "主动降身过梁",
+    "恢复高度并到达"
+  ],
+  "method": "full",
+  "speed": 0.22,
+  "trial": 0,
+  "selection": "Prespecified full/.22/r0; event rules fixed before this study, no outcome selection"
+}

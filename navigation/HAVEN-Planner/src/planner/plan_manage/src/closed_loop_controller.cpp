@@ -23,6 +23,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include "plan_manage/height_safety.hpp"
 #include "plan_manage/height_cloud.hpp"
 #include "plan_manage/heading_tracker.hpp"
@@ -75,7 +76,7 @@ public:
       throw std::invalid_argument("leg_height_min must be finite");
     // Slash mechanical safety floor: old parameter overrides cannot command a deeper squat.
     leg_height_min_ = std::max(0.14, requested_height_min);
-    leg_height_max_ = declare_parameter<double>("leg_height_max", 0.37);
+    leg_height_max_ = declare_parameter<double>("leg_height_max", 0.36);
     if (!std::isfinite(leg_height_max_) || leg_height_max_ < leg_height_min_)
       throw std::invalid_argument("invalid leg height limits");
     if (requested_height_min < leg_height_min_) {
@@ -222,6 +223,8 @@ public:
     height_rate_ = declare_parameter<double>("height_command_rate", 0.08);
     height_tolerance_ = declare_parameter<double>("height_tolerance", 0.008);
     data_timeout_ = declare_parameter<double>("data_timeout", 0.8);
+    expected_odom_frame_ = declare_parameter<std::string>("expected_odom_frame", "");
+    require_leg_feedback_ = declare_parameter<bool>("require_leg_feedback", false);
     terminal_enabled_=declare_parameter<bool>("terminal_stop_enabled",false);
     terminal_stop_.deceleration=declare_parameter<double>("terminal_deceleration",.20);
     terminal_stop_.lag=declare_parameter<double>("terminal_response_lag",1.0);
@@ -253,13 +256,23 @@ public:
           });
       map_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>("grid_map/occupancy",
           rclcpp::SensorDataQoS(), [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
-            if (msg->header.frame_id != "world") return;
+            if (msg->header.frame_id != "world" || (now()-rclcpp::Time(msg->header.stamp)).seconds() < -.05 ||
+                (now()-rclcpp::Time(msg->header.stamp)).seconds() > data_timeout_) return;
             std::vector<Eigen::Vector3d> occupied;std::vector<double> lower;
             if(!readHeightCloud(*msg,occupied,lower))return;
             safety_.ceiling_lower_bounds=std::move(lower);
             safety_.occupied=std::move(occupied); map_time_=now(); have_map_=true;
           });
-      cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>("cloud",
+      const auto observation_topic=declare_parameter<std::string>("map_observation_topic", "");
+      if(!observation_topic.empty()) {
+        observation_sub_=create_subscription<nav_msgs::msg::Odometry>(observation_topic,
+            rclcpp::SensorDataQoS(), [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
+              const auto stamp=rclcpp::Time(msg->header.stamp);
+              const double age=(now()-stamp).seconds();
+              if(msg->header.frame_id!="world" || age<-.05 || age>data_timeout_)return;
+              cloud_time_=stamp;have_cloud_=true;
+            });
+      } else cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>("cloud",
           rclcpp::SensorDataQoS(), [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr) {
             cloud_time_=now(); have_cloud_=true;
           });
@@ -296,19 +309,24 @@ public:
         std::bind(&ClosedLoopController::odomCallback, this, std::placeholders::_1));
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 20);
     leg_height_pub_ = create_publisher<std_msgs::msg::Float32>("leg_height_cmd", 10);
-    leg_height_sub_ = create_subscription<std_msgs::msg::Float32>(
-        "/robot/leg_height", 10,
-        [this](const std_msgs::msg::Float32::ConstSharedPtr msg) {
-          const double h = static_cast<double>(msg->data);
-          if (std::isfinite(h) && h >= 0.08 && h <= 0.45) {
-            latest_leg_height_ = h;
-            if(!height_reference_initialized_ && !receive_traj_) {
-              last_height_cmd_=std::clamp(h,leg_height_min_,leg_height_max_);
-              height_reference_initialized_=true;
-            }
-            latest_leg_height_time_ = now().seconds();
-          }
+    const bool stamped_leg=declare_parameter<bool>("require_stamped_leg_height",false);
+    auto ingest_height=[this](double h,double stamp) {
+      if(!std::isfinite(h) || h<.08 || h>.45)return;
+      latest_leg_height_=h;latest_leg_height_time_=stamp;
+      if(!height_reference_initialized_ && !receive_traj_) {
+        last_height_cmd_=std::clamp(h,leg_height_min_,leg_height_max_);height_reference_initialized_=true;
+      }
+    };
+    if(stamped_leg) {
+      stamped_leg_height_sub_=create_subscription<sensor_msgs::msg::JointState>("/robot/leg_height_stamped",1,
+        [this,ingest_height](sensor_msgs::msg::JointState::ConstSharedPtr msg) {
+          const double stamp=rclcpp::Time(msg->header.stamp).seconds();const double age=now().seconds()-stamp;
+          if(msg->header.frame_id!="base_link" || msg->name!=std::vector<std::string>{"leg_height"} ||
+             msg->position.size()!=1 || age<-.05 || age>.3 || stamp<=latest_leg_height_time_)return;
+          ingest_height(msg->position[0],stamp);
         });
+    } else leg_height_sub_=create_subscription<std_msgs::msg::Float32>("/robot/leg_height",10,
+        [this,ingest_height](std_msgs::msg::Float32::ConstSharedPtr msg){ingest_height(msg->data,now().seconds());});
     execution_frozen_pub_ = create_publisher<std_msgs::msg::Bool>("planning/go2_execution_frozen", 10);
     cmd_timer_ = create_wall_timer(std::chrono::milliseconds(10),
                                    std::bind(&ClosedLoopController::cmdCallback, this));
@@ -482,6 +500,11 @@ private:
 
   void odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg)
   {
+    const auto stamp=rclcpp::Time(msg->header.stamp);
+    const double age=(now()-stamp).seconds();
+    if((!expected_odom_frame_.empty() && msg->header.frame_id!=expected_odom_frame_) ||
+       stamp.nanoseconds()<=0 || age<-.05 || age>data_timeout_) {have_odom_=false;return;}
+    if(have_odom_ && stamp<=odom_time_)return;
     odom_pos_ << msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z;
     odom_yaw_ = tf2::getYaw(msg->pose.pose.orientation);
     measured_forward_speed_=msg->twist.twist.linear.x;
@@ -496,7 +519,7 @@ private:
           ? std::clamp(latest_leg_height_, leg_height_min_, leg_height_max_)
           : std::clamp(leg_height_default_, leg_height_min_, leg_height_max_);
     have_odom_ = true;
-    odom_time_=now();
+    odom_time_=stamp;
   }
 
   double spatialCruise() const {
@@ -786,6 +809,9 @@ private:
       publishLegHeight(last_height_cmd_); reportState(state);
     };
     if (!have_odom_ || (current-odom_time_).seconds()>data_timeout_) { hold("WAIT_ODOM"); return; }
+    if(require_leg_feedback_ && (latest_leg_height_<=0. || current.seconds()-latest_leg_height_time_>.5)) {
+      hold("WAIT_LEG_FEEDBACK");return;
+    }
     if (height_safety_enabled_ && (!have_map_ || !have_cloud_ ||
         (current-map_time_).seconds()>data_timeout_ || (current-cloud_time_).seconds()>data_timeout_)) {
       hold("WAIT_MAP"); return;
@@ -808,7 +834,7 @@ private:
     const double spatial_acc=get_parameter("static_acceleration_limit").as_double();
     if(spatial_active_) {
       if(!height_safety_enabled_ && current.seconds()-static_map_time_>data_timeout_) {hold("WAIT_MAP");return;}
-      const bool near_task=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ && dynamic_mode_=="off" &&
+      const bool near_task=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ &&
           (task_goal_-odom_pos_.head<2>()).norm()<.6;
       // The path tracker must not stop outside the task capture radius.
       const double tracking_finish=near_task?std::min(finish_dist_,terminal_stop_.capture_radius):finish_dist_;
@@ -849,7 +875,7 @@ private:
     if (!spatial_active_ && std::abs(yaw_error)>heading_error_threshold_) { v=0; frozen=true; }
     if (!spatial_active_ && error.norm()>0.12) frozen=true;
 
-    const bool terminal_active=terminal_enabled_ && have_task_goal_ && height_safety_enabled_ && dynamic_mode_=="off";
+    const bool terminal_active=terminal_enabled_ && have_task_goal_ && height_safety_enabled_;
     TerminalStopDecision terminal{max_vx_,false,false};
     if(terminal_active) {
       terminal=terminal_stop_.step(current.seconds(),(task_goal_-odom_pos_.head<2>()).norm(),measured_forward_speed_,measured_yaw_rate_,height_goal_settled_);
@@ -917,6 +943,7 @@ private:
       if (terminal_capture) { exec_time_=traj_duration_; frozen=false; }
     }
     double progress_scale=1.0;
+    bool dynamic_escape_active=false,dynamic_completion_allowed=true;
     if(dynamic_mode_!="off") {
       const auto tracks=(dynamic_input_=="array" ? obstacle_tracks_.bank : pedestrians_).views(current.seconds());
       const bool stale=dynamic_input_=="array" ? !obstacle_tracks_.fresh(current.seconds()) :
@@ -977,6 +1004,7 @@ private:
         return view.age>=0 && view.age<=0.5 && view.track->predict(view.age,"cv").clearance(odom_pos_.head<2>(),
           view.track->collision_radius>0 ? view.track->collision_radius-0.05 : 0.78)<0;
       });
+      dynamic_completion_allowed=!stale && !shield;
       if(shield) { v=0;w=0;frozen=true;progress_scale=0;state="DYNAMIC_SHIELD"; }
       // A fixed unknown region at the image border cannot gain free-space
       // evidence while both translation and yaw are locked. Reobserve it by
@@ -1008,6 +1036,7 @@ private:
               return p.z()<=(height_safety_enabled_?safety_:static_safety_).maxBaseHeight(p,yaw);
             });
         if(escape.active) {
+          dynamic_escape_active=true;
           v=escape.v;w=escape.w;frozen=true;progress_scale=0.;state="ESCAPING_DYNAMIC";
           if(current.seconds()-last_replan_request_>.5) {
             std_msgs::msg::Bool request;request.data=true;replan_request_pub_->publish(request);
@@ -1101,7 +1130,8 @@ private:
       phase.data={static_cast<double>(traj_id_),exec_time_,std::max(v,measured_forward_speed_),spatial_acc};
       if(!(terminal_active && terminal.braking))execution_phase_pub_->publish(phase);
     }
-    if(terminal_active && terminal.braking) {
+    if(terminal_active && terminal.braking && !dynamic_escape_active) {
+      terminal.reached=terminal.reached && dynamic_completion_allowed;
       v=w=0.;spatial_tracker_.v=spatial_tracker_.w=0.;
       state=terminal.reached ? "GOAL_REACHED" : "GOAL_BRAKING";
       frozen=!terminal.reached;
@@ -1167,6 +1197,10 @@ private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_status_sub_;
   bool height_command_enabled_{true};
   bool height_safety_enabled_{false}, have_map_{false}, have_cloud_{false};
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr stamped_leg_height_sub_;
+  bool require_leg_feedback_{false};
+  std::string expected_odom_frame_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr observation_sub_;
   bool prior_required_{false};
   double prior_applied_stamp_{-1};
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr prior_applied_sub_;

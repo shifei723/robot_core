@@ -34,6 +34,7 @@ namespace haven_planner
     replan_fail_count_ = 0;
     last_freeze_update_time_ = node_->now();
 
+    load_parameter<bool>(node_, "fsm.odom_twist_in_world",true);
     /*  fsm param  */
     navi_mode_ = load_parameter<int>(node_, "fsm.navi_mode", -1);
     replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_replan", -1.0);
@@ -108,14 +109,19 @@ namespace haven_planner
     if (!node_->has_parameter("base_z_offset"))
       node_->declare_parameter<double>("base_z_offset", 0.0322);
     base_z_offset_ = node_->get_parameter("base_z_offset").as_double();
-    leg_height_sub_ = node_->create_subscription<std_msgs::msg::Float32>(
-        "/robot/leg_height", 10,
-        [this](const std_msgs::msg::Float32::ConstSharedPtr msg) {
-          const double h = static_cast<double>(msg->data);
-          if (std::isfinite(h) && h >= 0.08 && h <= 0.45) {
-            latest_leg_height_ = h;
-            latest_leg_height_time_ = node_->now().seconds();
-          }
+    if(load_parameter<bool>(node_,"fsm.require_stamped_leg_height",false)) {
+      stamped_leg_height_sub_=node_->create_subscription<sensor_msgs::msg::JointState>("/robot/leg_height_stamped",1,
+        [this](sensor_msgs::msg::JointState::ConstSharedPtr msg) {
+          const double stamp=rclcpp::Time(msg->header.stamp).seconds();const double age=node_->now().seconds()-stamp;
+          if(msg->header.frame_id!="base_link" || msg->name!=std::vector<std::string>{"leg_height"} ||
+             msg->position.size()!=1 || age<-.05 || age>.3 || stamp<=latest_leg_height_time_)return;
+          const double h=msg->position[0];
+          if(std::isfinite(h) && h>=.08 && h<=.45){latest_leg_height_=h;latest_leg_height_time_=stamp;}
+        });
+    } else leg_height_sub_=node_->create_subscription<std_msgs::msg::Float32>("/robot/leg_height",10,
+        [this](std_msgs::msg::Float32::ConstSharedPtr msg) {
+          const double h=msg->data;
+          if(std::isfinite(h) && h>=.08 && h<=.45){latest_leg_height_=h;latest_leg_height_time_=node_->now().seconds();}
         });
 
     status_pub_ = node_->create_publisher<std_msgs::msg::String>("planning/status", rclcpp::QoS(1).reliable().transient_local());
@@ -467,6 +473,13 @@ namespace haven_planner
 
   void SCANReplanFSM::odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
   {
+    const double source_age=(node_->now()-rclcpp::Time(msg->header.stamp)).seconds();
+    if(source_age<-.05 || source_age>.8 || rclcpp::Time(msg->header.stamp).nanoseconds()<=0)return;
+    const auto& p=msg->pose.pose.position;const auto& v=msg->twist.twist.linear;
+    const auto& q=msg->pose.pose.orientation;
+    if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||
+       !std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z)||
+       !std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.z)||!std::isfinite(q.w))return;
     odom_pos_(0) = msg->pose.pose.position.x;
     odom_pos_(1) = msg->pose.pose.position.y;
     odom_pos_(2) = msg->pose.pose.position.z;
@@ -506,8 +519,13 @@ namespace haven_planner
     odom_orient_.x() = msg->pose.pose.orientation.x;
     odom_orient_.y() = msg->pose.pose.orientation.y;
     odom_orient_.z() = msg->pose.pose.orientation.z;
+    if(!node_->get_parameter("fsm.odom_twist_in_world").as_bool())
+      odom_vel_=odom_orient_.toRotationMatrix()*odom_vel_;
 
-    planner_manager_->setExecutionState(odom_pos_,getOdomYaw(),msg->twist.twist.linear.x,
+    const double forward_speed=node_->get_parameter("fsm.odom_twist_in_world").as_bool()?
+        std::cos(getOdomYaw())*msg->twist.twist.linear.x+std::sin(getOdomYaw())*msg->twist.twist.linear.y:
+        msg->twist.twist.linear.x;
+    planner_manager_->setExecutionState(odom_pos_,getOdomYaw(),forward_speed,
         msg->twist.twist.angular.z,rclcpp::Time(msg->header.stamp).seconds());
     have_odom_ = true;
     publishSelfInflationMarker();

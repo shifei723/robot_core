@@ -53,5 +53,20 @@
     "entry": "benchmarks/run_paper_study.py",
     "runner": "python",
     "description": "统一 HAVEN 静态24、动态30、室内24次复测；先 --pilot，再正式执行"
+  },
+  "paper-plots": {
+    "entry": "common/visualize_navigation_study.py",
+    "runner": "python",
+    "description": "绘制当前正式实验图表；默认仅最新版，需指定新输出目录"
+  },
+  "paper-archive": {
+    "entry": "common/archive_navigation_study.py",
+    "runner": "python",
+    "description": "归档当前论文结果、图像与绘图数据；不覆盖已有版本"
+  },
+  "archive-check": {
+    "entry": "common/verify_navigation_archive.py",
+    "runner": "python",
+    "description": "校验最终结果包；使用 --archive 指定版本目录，不启动仿真"
   }
 }

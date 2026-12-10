@@ -43,8 +43,8 @@ class OnboardToFrsBridge(Node):
         self.info_frame=None;self.info_shape=None
         self.get_logger().info('UNKNOWN clearance: '+self.clear_pose_source+' pose selection, no interpolation; static base-camera extrinsics')
 
-        self.depth_info_sub=self.create_subscription(CameraInfo,'/camera/depth/camera_info',self.on_info,qos_profile_sensor_data)
-        self.depth_sub=self.create_subscription(Image,'/camera/depth/image_raw',self.on_depth,qos_profile_sensor_data)
+        self.depth_info_sub=self.create_subscription(CameraInfo,self.declare_parameter('camera_info_topic','/camera/depth/camera_info').value,self.on_info,qos_profile_sensor_data)
+        self.depth_sub=self.create_subscription(Image,self.declare_parameter('depth_topic','/camera/depth/image_raw').value,self.on_depth,qos_profile_sensor_data)
         self.get_logger().info('FRS bridge: complete tracked snapshots, per-ID history, source observation times, bounded Coast -> UNKNOWN')
         if not c.use_tracker_covariance:self.get_logger().info('Base covariance uses explicit engineering noise; source-age propagation enabled. Tracker covariance is exported but requires separate calibration/validation.')
 

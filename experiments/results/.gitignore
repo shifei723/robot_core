@@ -1,0 +1,3 @@
+# Only selected, versioned paper releases live here; raw runs remain in output/.
+# Keep their small vector figures despite the repository-wide PDF ignore rule.
+!*/report/**/*.pdf

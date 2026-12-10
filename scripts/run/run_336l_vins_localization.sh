@@ -14,8 +14,9 @@ set +u
 source "$ROBOT_CORE/scripts/run/navigation_ros_env.sh"
 
 LOG_DIR=/tmp/vins_336l_localization_logs
+source "$ROBOT_CORE/scripts/lib/navigation_processes.sh"
 MAP_DIR=${MAP_DIR:-$ROBOT_CORE/data/rtabmap_maps}
-DB=${DB:-$MAP_DIR/rtabmap_336l_vins.db}
+DB=${DB:-$MAP_DIR/rtabmap_336l_vins_v2.db}
 INITIAL_POSE=${INITIAL_POSE:-}
 RTABMAP_WS="$ROBOT_CORE/install/rtabmap"
 PERCEPTION_WS="$ROBOT_CORE/install/ws_perception"
@@ -77,28 +78,28 @@ need_source() {
 }
 
 wait_log() {
-    local f=$1 pat=$2 tmo=$3 i=0
-    while [ "$i" -lt "$tmo" ]; do
-        grep -qE "$pat" "$f" 2>/dev/null && return 0
-        sleep 0.5; i=$((i+1))
+    local file=$1 pattern=$2 deadline=$((SECONDS + $3))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        grep -qE "$pattern" "$file" 2>/dev/null && return 0
+        sleep 0.25
     done
     return 1
 }
 
 wait_node() {
-    local node=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    local node=$1 deadline=$((SECONDS + $2))
     while [ "$SECONDS" -lt "$deadline" ]; do
         navigation_ros_list node | grep -qx "$node" && return 0
-        sleep 0.5
+        sleep 0.25
     done
     return 1
 }
 
 wait_topic() {
-    local t=$1 tmo=$2 deadline=$((SECONDS + ($2 + 1) / 2))
+    local topic=$1 deadline=$((SECONDS + $2))
     while [ "$SECONDS" -lt "$deadline" ]; do
-        navigation_ros_list topic | grep -qx "$t" && return 0
-        sleep 0.5
+        navigation_ros_list topic | grep -qx "$topic" && return 0
+        sleep 0.25
     done
     return 1
 }
@@ -143,14 +144,7 @@ status)
     ;;
 stop)
     echo "停止 336L 重定位..."
-    for pat in "${COMPONENTS[@]}"; do
-        pkill -f "$pat" 2>/dev/null
-    done
-    for pat in "${COMPONENTS[@]}"; do
-        if ! wait_gone "[${pat:0:1}]${pat:1}" 10; then
-            pkill -9 -f "[${pat:0:1}]${pat:1}" 2>/dev/null
-        fi
-    done
+    managed_nav_stop
     echo "已停止（地图只读未修改）"
     exit 0
     ;;
@@ -166,12 +160,28 @@ USE_RVIZ=1
 for a in "$@"; do [ "$a" = "--no-rviz" ] && USE_RVIZ=0; done
 
 mkdir -p "$LOG_DIR" "$ROBOT_CORE/data/vins_output"
+if managed_nav_running; then
+    echo "[失败] 本启动链路仍有运行中的组件；请先执行本脚本的 stop，不会重复启动或删除日志"
+    exit 1
+fi
 rm -f "$LOG_DIR"/*.log
 need_source
 
 if [ ! -f "$VINS_SRC_CFG" ]; then
     echo "[错误] 336L VINS 配置不存在: $VINS_SRC_CFG"
     exit 1
+fi
+
+source "$ROBOT_CORE/scripts/lib/navigation_336l_geometry.sh"
+if ! prepare_336l_geometry; then
+    echo "[失败] 336L 序列号/标定/机器人安装外参校验失败，查看 $LOG_DIR/geometry.json"
+    exit 1
+fi
+
+_geometry_check=(--calibration "${CALIBRATION_FILE:-$(dirname "$VINS_SRC_CFG")/calibration.json}" --mount "$SLASH_336L_MOUNT" --serial "$CAMERA_SERIAL" --output "$GEOMETRY_PARAMS" --check-map "$DB")
+[ "$DEPTH_REGISTRATION" = "true" ] && _geometry_check+=(--registered)
+if ! /usr/bin/python3 "$ROBOT_CORE/tools/prepare_336l_navigation.py" "${_geometry_check[@]}" > "$LOG_DIR/map_geometry.json"; then
+    echo "[失败] 地图与当前机器人/相机外参不一致，需要用新版建图链路重建；旧地图未修改"; exit 1
 fi
 
 VINS_RUNTIME_DIR="$LOG_DIR/vins_cfg"
@@ -196,13 +206,11 @@ echo "============================================"
 
 # ── 1. 336L 相机 ──
 echo "[1/6] 启动 Gemini 336L (serial=$CAMERA_SERIAL)..."
-pkill -TERM -f "orbbec_camera|camera_container" 2>/dev/null
-if ! wait_gone "camera_container" 5; then
-    pkill -KILL -f "orbbec_camera|camera_container" 2>/dev/null
-    wait_gone "camera_container" 3
+if navigation_ros_list node | grep -qx '/camera/camera'; then
+    echo "[失败] 当前ROS域已存在 /camera/camera；请复用已配置的定位链路，或先停止它的拥有者。本脚本不会终止其他相机进程。"
+    exit 1
 fi
-sleep 2
-nohup ros2 launch orbbec_camera gemini_330_series.launch.py \
+managed_nav_start ros2 launch orbbec_camera gemini_330_series.launch.py \
     camera_name:=camera serial_number:="$CAMERA_SERIAL" \
     depth_registration:="$DEPTH_REGISTRATION" align_mode:=SW \
     depth_width:=640 depth_height:=400 depth_fps:=30 \
@@ -222,7 +230,7 @@ echo "      336L 就绪"
 
 # ── 2. static TF: base_link → camera_link ──
 echo "[2/6] 发布 static TF: $BASE_FRAME → $CAM_ROOT ..."
-nohup ros2 run tf2_ros static_transform_publisher \
+managed_nav_start ros2 run tf2_ros static_transform_publisher \
     --frame-id "$BASE_FRAME" --child-frame-id "$CAM_ROOT" \
     $B2C_XYZ $B2C_QUAT \
     --ros-args -r __node:=vins_body_tf \
@@ -234,7 +242,7 @@ fi
 
 # ── 3. VINS 里程计 ──
 echo "[3/6] 启动 vins_node (336L 双目红外 + IMU)..."
-nohup ros2 run vins vins_node "$VINS_CONFIG" > "$LOG_DIR/vins.log" 2>&1 &
+managed_nav_start ros2 run vins vins_node "$VINS_CONFIG" > "$LOG_DIR/vins.log" 2>&1 &
 if wait_log "$LOG_DIR/vins.log" "solver costs" 90; then
     echo "      ★ VINS 初始化成功 ($ODOM_TOPIC)"
 else
@@ -244,8 +252,10 @@ fi
 
 # ── 4. TF 桥接: world → base_link ──
 echo "[4/6] 启动 odom→TF 转发 (world → $BASE_FRAME)..."
-nohup python3 "$ODOM_TF_PY" --ros-args \
+managed_nav_start python3 "$ODOM_TF_PY" --ros-args \
     -p odom_topic:="$ODOM_TOPIC" \
+    --params-file "$GEOMETRY_PARAMS" \
+    -p anchor_from_leg_height:="${REQUIRE_LEG_HEIGHT:-false}" \
     -p base_frame:="$BASE_FRAME" \
     -p out_topic:="$ODOM_BASE_TOPIC" \
     -p initial_base_height:="$INITIAL_BASE_HEIGHT" \
@@ -274,7 +284,7 @@ Mem\LocalizationReadOnly=true
 Vis\Iterations=1000
 EOF
 echo "[5/6] 启动 rtabmap 只读重定位..."
-nohup ros2 run rtabmap_slam rtabmap --ros-args \
+managed_nav_start ros2 run rtabmap_slam rtabmap --ros-args \
     -p frame_id:="$BASE_FRAME" \
     -p subscribe_depth:=true \
     -p approx_sync:=true \
@@ -300,10 +310,10 @@ if [ -n "$INITIAL_POSE" ]; then
 fi
 
 # ── 5b. 全局位姿 & 离地高度 ──
-nohup python3 "$TF_ODOM_PY" --ros-args \
+managed_nav_start python3 "$TF_ODOM_PY" --ros-args \
     -p map_frame:=map -p base_frame:="$BASE_FRAME" -p out_topic:="$GLOBAL_ODOM_TOPIC" \
     > "$LOG_DIR/tf_odom.log" 2>&1 &
-nohup python3 "$PROBE_PY" --ros-args \
+managed_nav_start python3 "$PROBE_PY" --ros-args \
     -p base_frame:="$BASE_FRAME" -p world_frame:=map -p ground_topic:=/cloud_ground \
     -p current_anchor:="$INITIAL_BASE_HEIGHT" -p anchor_file:="$ANCHOR_FILE" -p write_anchor:=false \
     > "$LOG_DIR/probe.log" 2>&1 &
@@ -318,7 +328,7 @@ if [ "$USE_RVIZ" = "1" ]; then
         if DISPLAY="$_n" timeout 3 xset q >/dev/null 2>&1; then _disp="$_n"; break; fi
     done
     export DISPLAY=${_disp:-:0}
-    nohup rviz2 -d "$RVIZ_CFG" > "$LOG_DIR/rviz.log" 2>&1 &
+    managed_nav_start rviz2 -d "$RVIZ_CFG" > "$LOG_DIR/rviz.log" 2>&1 &
 fi
 
 echo ""

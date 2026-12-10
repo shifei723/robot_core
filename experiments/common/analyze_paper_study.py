@@ -59,5 +59,5 @@ def main():
     out=study/'analysis';out.mkdir(exist_ok=True);tasks=progress['completed'];static=[static_run(t,manifest['group']) for t in tasks if t['kind']=='static'];dynamic=dynamic_analysis([t for t in tasks if t['kind']=='dynamic'],out);indoor=[indoor_run(t) for t in tasks if t['kind']=='indoor'];assert len(static)==24 and len(dynamic['runs'])==30 and len(indoor)==24
     documents={'static':dict(runs=static,summary=static_aggregate(static)),'dynamic':dynamic,'indoor':dict(planned=24,completed=24,runs=indoor,summary=indoor_aggregate(indoor))}
     for name,doc in documents.items():(out/f'{name}_results.json').write_text(json.dumps(doc,ensure_ascii=False,indent=2,default=lambda x:x.item())+'\n')
-    print(json.dumps({k:d['summary'] for k,d in documents.items()},ensure_ascii=False,indent=2))
+    print(json.dumps({k:d['summary'] for k,d in documents.items()},ensure_ascii=False,indent=2,default=lambda x:x.item()))
 if __name__=='__main__':main()

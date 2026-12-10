@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAVEN 导航实验结果图册</title><style>
+body{margin:0;background:#f5f6f8;color:#253447;font:16px/1.7 Georgia,"Noto Serif CJK SC",serif}
+main{max-width:1280px;margin:auto;padding:32px 24px}h1{font-size:28px;margin-bottom:4px}h2{font-size:21px}
+header,section{background:white;padding:24px 28px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:22px}
+img{width:100%;height:auto}a{color:#0f4c81}nav a{display:inline-block;padding:5px 10px}.cards{display:flex;gap:20px;flex-wrap:wrap}
+.cards b{display:block;color:#0f4c81;font-size:25px}.cards div{flex:1;min-width:160px;padding:12px;background:#f8fafc}
+p{max-width:1100px}small{color:#64748b}code{font-size:13px}
+table{border-collapse:collapse;font:12px/1.5 Georgia,serif;width:100%}td,th{padding:8px;border-bottom:1px solid #e5e7eb;text-align:left}
+input{padding:8px;margin:12px 0;width:300px;border:1px solid #d1d5db}summary{cursor:pointer}
+</style><main><header><h1>HAVEN 导航实验结果图册</h1><small>2026-12-08 · 当前正式结果与方法对照</small>
+<div class="cards"><div><b>78</b>当前正式对比</div><div><b>6</b>接触动力学高度专项</div></div>
+<p>依次查看总体状态、六地图轨迹、逐地图效率、动态安全与停留、室内全流程及高度机制。
+每个点对应一次运行；均值和取值范围均为描述统计。未到达者没有“到达时间”，不填零、不用碰撞前时长替代。</p>
+<p>静态与动态 BARN 使用 Jackal 二维导航，无腿高控制；室内采用原运动学链路；高度专项采用 MuJoCo 接触动力学、VINS 与地图重定位。
+各任务的计时、几何与定位条件分别统计。</p>
+<p><a href="navigation_atlas.pdf">完整 PDF 图册</a> · <a href="current_78_trials.csv">当前 78 次 CSV</a> · <a href="height_6_trials.csv">高度 6 次 CSV</a> ·
+
+<a href="figure_manifest.json">图表与字体记录</a> · <a href="data/provenance.json">数据来源</a></p>
+<small>绘图字体：中文 Songti SC；英文数字 Times New Roman。独立子图见 panels/；整图见 figures/。
+静态页面可直接打开，无需启动服务或安装 ROS。</small><nav><a href="#01_outcome_overview">01</a> <a href="#02_static_paths">02</a> <a href="#03_static_metrics">03</a> <a href="#04_dynamic_metrics">04</a> <a href="#05_dynamic_paths">05</a> <a href="#06_indoor_comparison">06</a> <a href="#07_indoor_process">07</a> <a href="#08_indoor_response">08</a> <a href="#09_height_response">09</a> <a href="#10_height_outcomes">10</a></nav></header><section id="01_outcome_overview"><h2>正式对比：全部运行的终止状态</h2>
+<a href="figures/01_outcome_overview.png"><img loading="lazy" src="figures/01_outcome_overview.png" alt="正式对比：全部运行的终止状态"></a>
+<p>三类任务分别统计，不合并成功率。每根柱保留所有计划运行；当前无超时。高度专项单独展示。</p><a href="figures/01_outcome_overview.pdf">PDF 矢量图</a> ·
+<a href="figures/01_outcome_overview.png">300 DPI PNG</a></section>
+<section id="02_static_paths"><h2>静态 BARN：六张地图的全部重复轨迹</h2>
+<a href="figures/02_static_paths.png"><img loading="lazy" src="figures/02_static_paths.png" alt="静态 BARN：六张地图的全部重复轨迹"></a>
+<p>同一方法固定颜色，线型区分两次重复，空心符号帮助区分重合轨迹。灰色为场景几何；目标圆半径为评测采用的 1 m。轨迹点未平移或平滑。</p><a href="figures/02_static_paths.pdf">PDF 矢量图</a> ·
+<a href="figures/02_static_paths.png">300 DPI PNG</a></section>
+<section id="03_static_metrics"><h2>静态 BARN：逐地图配对结果</h2>
+<a href="figures/03_static_metrics.png"><img loading="lazy" src="figures/03_static_metrics.png" alt="静态 BARN：逐地图配对结果"></a>
+<p>每个点对应一次运行；竖线为两次重复的取值范围，短横线为均值。所有 24 次均到达；不把地图间差异作为算法随机波动。</p><a href="figures/03_static_metrics.pdf">PDF 矢量图</a> ·
+<a href="figures/03_static_metrics.png">300 DPI PNG</a></section>
+<section id="04_dynamic_metrics"><h2>动态 DynaBARN：安全、效率与停留</h2>
+<a href="figures/04_dynamic_metrics.png"><img loading="lazy" src="figures/04_dynamic_metrics.png" alt="动态 DynaBARN：安全、效率与停留"></a>
+<p>每方法共 6 次（3 个初相位×2 次重复）。用时仅展示到达者；没有到达的 MPPI 不填零用时。低速停留按原评测阈值统计，不等同于冻结或风险停车。碰撞终止运行的停留时间也保留。</p><a href="figures/04_dynamic_metrics.pdf">PDF 矢量图</a> ·
+<a href="figures/04_dynamic_metrics.png">300 DPI PNG</a></section>
+<section id="05_dynamic_paths"><h2>动态 DynaBARN：不同初相位的全部真实轨迹</h2>
+<a href="figures/05_dynamic_paths.png"><img loading="lazy" src="figures/05_dynamic_paths.png" alt="动态 DynaBARN：不同初相位的全部真实轨迹"></a>
+<p>每行包含 5 个方法各 2 次重复；叉号为接触终止位置。横纵坐标等比例。轨迹使用仿真真值作离线评价，非导航输入。</p><a href="figures/05_dynamic_paths.pdf">PDF 矢量图</a> ·
+<a href="figures/05_dynamic_paths.png">300 DPI PNG</a></section>
+<section id="06_indoor_comparison"><h2>室内全流程：四种策略、三档障碍速度</h2>
+<a href="figures/06_indoor_comparison.png"><img loading="lazy" src="figures/06_indoor_comparison.png" alt="室内全流程：四种策略、三档障碍速度"></a>
+<p>共 24 次，全部完成任务。每个点对应一次运行，短横为两次重复均值。风险停车按控制器在线状态定义，不将所有静止时段解释为冻结；本组完整方案并非最快。</p><a href="figures/06_indoor_comparison.pdf">PDF 矢量图</a> ·
+<a href="figures/06_indoor_comparison.png">300 DPI PNG</a></section>
+<section id="07_indoor_process"><h2>室内代表运行：四阶段交互与高度调节</h2>
+<a href="figures/07_indoor_process.png"><img loading="lazy" src="figures/07_indoor_process.png" alt="室内代表运行：四阶段交互与高度调节"></a>
+<p>按实验前指定的完整方案、0.22 m/s、第 1 次运行取事件帧；FRS 框直接读取记录，未旋转或缩放。蓝色机器人为位置和朝向符号，非 XML 外形；本实验采用理想位姿、射线深度及运动学执行。</p><a href="figures/07_indoor_process.pdf">PDF 矢量图</a> ·
+<a href="figures/07_indoor_process.png">300 DPI PNG</a></section>
+<section id="08_indoor_response"><h2>室内代表运行：运动、高度与控制状态</h2>
+<a href="figures/08_indoor_response.png"><img loading="lazy" src="figures/08_indoor_response.png" alt="室内代表运行：运动、高度与控制状态"></a>
+<p>I—IV 对应过程图四个事件帧。水平净距由障碍真值离线计算，控制状态为在线记录。转向和风险停车分开表示；横梁垂向净空见高度对照图。</p><a href="figures/08_indoor_response.pdf">PDF 矢量图</a> ·
+<a href="figures/08_indoor_response.png">300 DPI PNG</a></section>
+<section id="09_height_response"><h2>MuJoCo 接触动力学：三种高度策略</h2>
+<a href="figures/09_height_response.png"><img loading="lazy" src="figures/09_height_response.png" alt="MuJoCo 接触动力学：三种高度策略"></a>
+<p>6 次运行采用同一预建传感器地图、VINS 与重定位链路；真值仅用于传感器仿真和离线评价。梁底 0.68 m；(a) 为规划保守包络而非精确 CAD 表面。固定正常高度两次无运动指令退出，曲线仍保留。</p><a href="figures/09_height_response.pdf">PDF 矢量图</a> ·
+<a href="figures/09_height_response.png">300 DPI PNG</a></section>
+<section id="10_height_outcomes"><h2>高度专项：通行、恢复与几何评价</h2>
+<a href="figures/10_height_outcomes.png"><img loading="lazy" src="figures/10_height_outcomes.png" alt="高度专项：通行、恢复与几何评价"></a>
+<p>固定低高度通行成功但按设计不恢复高度，不将其表述为导航失败。未进入梁下的运行不填零净空；所有 6 次均无接触。</p><a href="figures/10_height_outcomes.pdf">PDF 矢量图</a> ·
+<a href="figures/10_height_outcomes.png">300 DPI PNG</a></section></main></html>

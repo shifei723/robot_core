@@ -1,0 +1,54 @@
+{
+  "phase": "localization",
+  "execution_model": "dynamics",
+  "stop_policy": "native",
+  "navigation_started": 8.001999999,
+  "goal_sent": 11.002,
+  "estimated_arrival": 28.521999999000002,
+  "aborted": null,
+  "counts": {
+    "odometry_base": 7526,
+    "/cloud_ground": 1,
+    "/cloud_obstacles": 1,
+    "/cloud_map": 1,
+    "rtabmap_info": 56,
+    "/octomap_empty_space": 1,
+    "/dynamic_obstacles/static_prior": 93,
+    "/grid_map/observed_free": 66,
+    "/grid_map/occupancy": 955,
+    "bsplines": 14
+  },
+  "last": {
+    "/robot/leg_height": 0.3173343241214752,
+    "/cloud_ground_points": 12121,
+    "observed_ground_z": 0.004255485720932484,
+    "/cloud_obstacles_points": 34306,
+    "/cloud_map_points": 46427,
+    "/octomap_empty_space_points": 297558,
+    "/realsense/height_above_ground": 0.3863556981086731,
+    "/dynamic_obstacles/static_prior_points": 34306,
+    "/grid_map/observed_free_points": 184053,
+    "/grid_map/occupancy_points": 20526,
+    "cmd_vx": 0.0,
+    "cmd_wz": 0.0,
+    "leg_height_cmd": 0.32006460428237915,
+    "control_state": "GOAL_REACHED",
+    "canonical_goal_world": [
+      3.6985716100948762,
+      -0.36998718760681026,
+      0.0
+    ],
+    "task_goal_world": [
+      3.6985716100948762,
+      -0.36998718760681026,
+      0.324117704840483
+    ],
+    "planner_state": "WAIT_TARGET"
+  },
+  "pose_rows": 579,
+  "map_matches": 27,
+  "truth_subscribers": [],
+  "completed": true,
+  "database_node_count": 117,
+  "database_sha256": "3a8656275434ef2a89cdbe6f207c0b3a3123ab3583298b2a51490e83a7638e1d"
+}

@@ -1,0 +1,550 @@
+Starting >>> plan_env
+Starting >>> haven_planner_msgs
+Starting >>> pose_utils
+Starting >>> go2_description
+Starting >>> local_sensing_node
+Starting >>> map_generator
+Starting >>> mockamap
+Starting >>> slash_description
+Starting >>> waypoint_generator
+Finished <<< go2_description [0.29s]
+Finished <<< slash_description [0.59s]
+Finished <<< haven_planner_msgs [2.31s]
+Starting >>> geometric_obstacles
+Finished <<< pose_utils [2.91s]
+Starting >>> odom_visualization
+Finished <<< geometric_obstacles [1.26s]
+Finished <<< mockamap [5.84s]
+--- stderr: mockamap
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  CMakeLists.txt:12 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+/repo/navigation/HAVEN-Planner/src/simulator/mockamap/src/mockamap.cpp:14:6: warning: ‘void {anonymous}::optimizeMap(mocka::Maps::BasicInfo&)’ defined but not used [-Wunused-function]
+   14 | void optimizeMap(mocka::Maps::BasicInfo &info)
+      |      ^~~~~~~~~~~
+---
+--- stderr: map_generator
+** WARNING ** io features related to pcap will be disabled
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  CMakeLists.txt:10 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+---
+Finished <<< map_generator [6.74s]
+Finished <<< waypoint_generator [9.25s]
+Finished <<< odom_visualization [8.67s]
+--- stderr: local_sensing_node
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  CMakeLists.txt:18 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+** WARNING ** io features related to pcap will be disabled
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In static member function ‘static void* KD_TREE::multi_thread_ptr(void*)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:185:1: warning: no return statement in function returning non-void [-Wreturn-type]
+  185 | }
+      | ^
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::multi_thread_rebuild()’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:272:17: warning: unused variable ‘valid_old’ [-Wunused-variable]
+  272 |             int valid_old = old_root_node->TreeSize-old_root_node->invalid_point_num;
+      |                 ^~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:273:17: warning: unused variable ‘valid_new’ [-Wunused-variable]
+  273 |             int valid_new = new_root_node->TreeSize-new_root_node->invalid_point_num;
+      |                 ^~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:189:35: warning: unused variable ‘new_node_ptr’ [-Wunused-variable]
+  189 |     KD_TREE_NODE * father_ptr, ** new_node_ptr;
+      |                                   ^~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘int KD_TREE::Add_Points(PointVector&, bool)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:390:20: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  390 |     for (int i=0; i<PointToAdd.size();i++){
+      |                   ~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:405:39: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  405 |             for (int index = 0; index < Downsample_Storage.size(); index++){
+      |                                 ~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:383:9: warning: unused variable ‘NewPointSize’ [-Wunused-variable]
+  383 |     int NewPointSize = PointToAdd.size();
+      |         ^~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:384:9: warning: unused variable ‘tree_size’ [-Wunused-variable]
+  384 |     int tree_size = size();
+      |         ^~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Add_Point_Boxes(std::vector<BoxPointType>&)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:460:20: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<BoxPointType>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  460 |     for (int i=0;i < BoxPoints.size();i++){
+      |                  ~~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Delete_Points(PointVector&)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:481:19: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  481 |     for (int i=0;i<PointToDel.size();i++){
+      |                  ~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘int KD_TREE::Delete_Point_Boxes(std::vector<BoxPointType>&)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:503:20: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<BoxPointType>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  503 |     for (int i=0;i < BoxPoints.size();i++){
+      |                  ~~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::acquire_removed_points(PointVector&)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:525:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  525 |     for (int i = 0; i < Points_deleted.size();i++){
+      |                     ~~^~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:528:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  528 |     for (int i = 0; i < Multithread_Points_deleted.size();i++){
+      |                     ~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Rebuild(KD_TREE_NODE**)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:615:13: warning: unused variable ‘size_rec’ [-Wunused-variable]
+  615 |         int size_rec = (*root)->TreeSize;
+      |             ^~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘int KD_TREE::Delete_by_range(KD_TREE_NODE**, BoxPointType, bool, bool)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:654:21: warning: unused variable ‘Timeout’ [-Wunused-variable]
+  654 |     struct timespec Timeout;
+      |                     ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Delete_by_point(KD_TREE_NODE**, PointType, bool)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:701:21: warning: unused variable ‘Timeout’ [-Wunused-variable]
+  701 |     struct timespec Timeout;
+      |                     ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Add_by_range(KD_TREE_NODE**, BoxPointType, bool)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:758:21: warning: unused variable ‘Timeout’ [-Wunused-variable]
+  758 |     struct timespec Timeout;
+      |                     ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Add_by_point(KD_TREE_NODE**, PointType, bool, int)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:804:21: warning: unused variable ‘Timeout’ [-Wunused-variable]
+  804 |     struct timespec Timeout;
+      |                     ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp: In member function ‘void KD_TREE::Search(KD_TREE_NODE*, int, PointType, MANUAL_HEAP&, double)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:869:62: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+  869 |     if (q.size()< k_nearest || dist_left_node < q.top().dist && dist_right_node < q.top().dist){
+      |                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/include/ikd-Tree/ikd_Tree.cpp:866:9: warning: unused variable ‘cur_search_counter’ [-Wunused-variable]
+  866 |     int cur_search_counter;
+      |         ^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp: In function ‘void generate_ptclouds_by_pos(Eigen::Vector3d, int, pcl::PointCloud<pcl::PointXYZI>&, std::vector<pcl::PointXYZI>&)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:540:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::size_t’ {aka ‘long unsigned int’} [-Wsign-compare]
+  540 |     for (int i = 0; i < obs_cloud.size(); i++)
+      |                     ~~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:562:21: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::size_t’ {aka ‘long unsigned int’} [-Wsign-compare]
+  562 |   for (int i = 0; i < obs_cloud.size(); i++)
+      |                   ~~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp: In function ‘void dynobjGenerate()’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:653:25: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  653 |       for (int i = 0; i < temp_dynobj_points.size(); i++)
+      |                       ~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp: In function ‘void multiOdometryCallback(nav_msgs::msg::Odometry_<std::allocator<void> >::ConstSharedPtr, int)’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:866:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI, Eigen::aligned_allocator<pcl::PointXYZI> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  866 |     for (int i = 0; i < uav_extra_model.points.size(); i++)
+      |                     ~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp: In function ‘void renderSensedPoints()’:
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1424:12: warning: unused variable ‘scale_x’ [-Wunused-variable]
+ 1424 |     double scale_x = 0.48 * polar_width / 2.0;
+      |            ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1425:12: warning: unused variable ‘scale_y’ [-Wunused-variable]
+ 1425 |     double scale_y = 0.43 * polar_height / 2.0;
+      |            ^~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1502:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<BoxPointType>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+ 1502 |     for (int i = 0; i < fov_boxes.size(); i++)
+      |                     ~~^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1613:17: warning: unused variable ‘droneid_temp’ [-Wunused-variable]
+ 1613 |             int droneid_temp = (point_temp_index / (uav_points_num));
+      |                 ^~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1754:68: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<pcl::PointXYZI>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+ 1754 |             if ((point_temp_index - droneid_temp * uav_points_num) > (otheruav_points_inrender[droneid_temp].size() - 1))
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1809:15: warning: unused variable ‘theta_index_o’ [-Wunused-variable]
+ 1809 |           int theta_index_o = theta_start;
+      |               ^~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1810:15: warning: unused variable ‘fi_index_o’ [-Wunused-variable]
+ 1810 |           int fi_index_o = fi_start;
+      |               ^~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1713:12: warning: unused variable ‘duration_interline’ [-Wunused-variable]
+ 1713 |     double duration_interline = 0.0;
+      |            ^~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1714:12: warning: unused variable ‘duration_direct’ [-Wunused-variable]
+ 1714 |     double duration_direct = 0.0;
+      |            ^~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1265:7: warning: unused variable ‘pointcount’ [-Wunused-variable]
+ 1265 |   int pointcount = 0;
+      |       ^~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1266:7: warning: unused variable ‘changepointcount’ [-Wunused-variable]
+ 1266 |   int changepointcount = 0;
+      |       ^~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1268:16: warning: unused variable ‘tan_ver_’ [-Wunused-variable]
+ 1268 |   const double tan_ver_ = tan(M_PI * (vertical_fov_margined_ / 2.0) / 180.0);
+      |                ^~~~~~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1269:16: warning: unused variable ‘yaw_’ [-Wunused-variable]
+ 1269 |   const double yaw_ = (M_PI * (yaw_fov_margined_ / 2.0) / 180.0);
+      |                ^~~~
+/repo/navigation/HAVEN-Planner/src/simulator/local_sensing/src/pointcloud_render_node.cpp:1270:16: warning: unused variable ‘ver_threshold’ [-Wunused-variable]
+ 1270 |   const double ver_threshold = cos(M_PI * (vertical_fov_margined_ / 2.0) / 180.0);
+      |                ^~~~~~~~~~~~~
+---
+Finished <<< local_sensing_node [18.8s]
+--- stderr: plan_env
+** WARNING ** io features related to pcap will be disabled
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  CMakeLists.txt:16 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/src/grid_map.cpp: In member function ‘void GridMap::publishMapInflate(bool)’:
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/src/grid_map.cpp:1513:38: warning: unused parameter ‘all_info’ [-Wunused-parameter]
+ 1513 | void GridMap::publishMapInflate(bool all_info)
+      |                                 ~~~~~^~~~~~~~
+In file included from /repo/navigation/HAVEN-Planner/src/planner/plan_env/src/grid_map.cpp:1:
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h: In instantiation of ‘std::size_t matrix_hash<T>::operator()(const T&) const [with T = Eigen::Matrix<int, 3, 1>; std::size_t = long unsigned int]’:
+/usr/include/c++/13/bits/hashtable_policy.h:1310:18:   required from ‘std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::__hash_code std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::_M_hash_code(const _Key&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = std::pair<const Eigen::Matrix<int, 3, 1>, double>; _ExtractKey = std::__detail::_Select1st; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; bool __cache_hash_code = true; __hash_code = long unsigned int]’
+/usr/include/c++/13/bits/hashtable.h:1677:46:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::iterator std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::find(const key_type&) [with _Key = Eigen::Matrix<int, 3, 1>; _Value = std::pair<const Eigen::Matrix<int, 3, 1>, double>; _Alloc = std::allocator<std::pair<const Eigen::Matrix<int, 3, 1>, double> >; _ExtractKey = std::__detail::_Select1st; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, false, true>; iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 3, 1>, std::pair<const Eigen::Matrix<int, 3, 1>, double>, std::allocator<std::pair<const Eigen::Matrix<int, 3, 1>, double> >, std::__detail::_Select1st, std::equal_to<Eigen::Matrix<int, 3, 1> >, matrix_hash<Eigen::Matrix<int, 3, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true> >::iterator; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/unordered_map.h:876:25:   required from ‘std::unordered_map<_Key, _Tp, _Hash, _Pred, _Alloc>::iterator std::unordered_map<_Key, _Tp, _Hash, _Pred, _Alloc>::find(const key_type&) [with _Key = Eigen::Matrix<int, 3, 1>; _Tp = double; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _Pred = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Alloc = std::allocator<std::pair<const Eigen::Matrix<int, 3, 1>, double> >; iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 3, 1>, std::pair<const Eigen::Matrix<int, 3, 1>, double>, std::allocator<std::pair<const Eigen::Matrix<int, 3, 1>, double> >, std::__detail::_Select1st, std::equal_to<Eigen::Matrix<int, 3, 1> >, matrix_hash<Eigen::Matrix<int, 3, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true> >::iterator; key_type = Eigen::Matrix<int, 3, 1>]’
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/src/grid_map.cpp:422:49:   required from here
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:50:26: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘Eigen::EigenBase<Eigen::Matrix<int, 3, 1> >::Index’ {aka ‘long int’} [-Wsign-compare]
+   50 |     for (size_t i = 0; i < matrix.size(); ++i) {
+      |                        ~~^~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h: In instantiation of ‘std::size_t matrix_hash<T>::operator()(const T&) const [with T = Eigen::Matrix<int, 2, 1>; std::size_t = long unsigned int]’:
+/usr/include/c++/13/bits/hashtable_policy.h:1310:18:   required from ‘std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::__hash_code std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::_M_hash_code(const _Key&) const [with _Key = Eigen::Matrix<int, 2, 1>; _Value = std::pair<const Eigen::Matrix<int, 2, 1>, double>; _ExtractKey = std::__detail::_Select1st; _Hash = matrix_hash<Eigen::Matrix<int, 2, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; bool __cache_hash_code = true; __hash_code = long unsigned int]’
+/usr/include/c++/13/bits/hashtable.h:1677:46:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::iterator std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::find(const key_type&) [with _Key = Eigen::Matrix<int, 2, 1>; _Value = std::pair<const Eigen::Matrix<int, 2, 1>, double>; _Alloc = std::allocator<std::pair<const Eigen::Matrix<int, 2, 1>, double> >; _ExtractKey = std::__detail::_Select1st; _Equal = std::equal_to<Eigen::Matrix<int, 2, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 2, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, false, true>; iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 2, 1>, std::pair<const Eigen::Matrix<int, 2, 1>, double>, std::allocator<std::pair<const Eigen::Matrix<int, 2, 1>, double> >, std::__detail::_Select1st, std::equal_to<Eigen::Matrix<int, 2, 1> >, matrix_hash<Eigen::Matrix<int, 2, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true> >::iterator; key_type = Eigen::Matrix<int, 2, 1>]’
+/usr/include/c++/13/bits/unordered_map.h:876:25:   required from ‘std::unordered_map<_Key, _Tp, _Hash, _Pred, _Alloc>::iterator std::unordered_map<_Key, _Tp, _Hash, _Pred, _Alloc>::find(const key_type&) [with _Key = Eigen::Matrix<int, 2, 1>; _Tp = double; _Hash = matrix_hash<Eigen::Matrix<int, 2, 1> >; _Pred = std::equal_to<Eigen::Matrix<int, 2, 1> >; _Alloc = std::allocator<std::pair<const Eigen::Matrix<int, 2, 1>, double> >; iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 2, 1>, std::pair<const Eigen::Matrix<int, 2, 1>, double>, std::allocator<std::pair<const Eigen::Matrix<int, 2, 1>, double> >, std::__detail::_Select1st, std::equal_to<Eigen::Matrix<int, 2, 1> >, matrix_hash<Eigen::Matrix<int, 2, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true> >::iterator; key_type = Eigen::Matrix<int, 2, 1>]’
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/src/grid_map.cpp:554:45:   required from here
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:50:26: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘Eigen::EigenBase<Eigen::Matrix<int, 2, 1> >::Index’ {aka ‘long int’} [-Wsign-compare]
+In file included from /repo/navigation/HAVEN-Planner/src/planner/plan_env/test/test_ceiling_surface.cpp:2:
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h: In instantiation of ‘std::size_t matrix_hash<T>::operator()(const T&) const [with T = Eigen::Matrix<int, 3, 1>; std::size_t = long unsigned int]’:
+/usr/include/c++/13/bits/hashtable_policy.h:1310:18:   required from ‘std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::__hash_code std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::_M_hash_code(const _Key&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _ExtractKey = std::__detail::_Identity; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; bool __cache_hash_code = true; __hash_code = long unsigned int]’
+/usr/include/c++/13/bits/hashtable.h:1700:46:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::const_iterator std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::find(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; const_iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 3, 1>, Eigen::Matrix<int, 3, 1>, std::allocator<Eigen::Matrix<int, 3, 1> >, std::__detail::_Identity, std::equal_to<Eigen::Matrix<int, 3, 1> >, matrix_hash<Eigen::Matrix<int, 3, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, true, true> >::const_iterator; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/hashtable.h:1749:23:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::size_type std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::count(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/unordered_set.h:693:26:   required from ‘std::unordered_set<_Value, _Hash, _Pred, _Alloc>::size_type std::unordered_set<_Value, _Hash, _Pred, _Alloc>::count(const key_type&) const [with _Value = Eigen::Matrix<int, 3, 1>; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _Pred = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:414:30:   required from here
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:50:26: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘Eigen::EigenBase<Eigen::Matrix<int, 3, 1> >::Index’ {aka ‘long int’} [-Wsign-compare]
+   50 |     for (size_t i = 0; i < matrix.size(); ++i) {
+      |                        ~~^~~~~~~~~~~~~~~
+In file included from /repo/navigation/HAVEN-Planner/src/planner/plan_env/test/test_observed_free.cpp:2:
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h: In instantiation of ‘std::size_t matrix_hash<T>::operator()(const T&) const [with T = Eigen::Matrix<int, 3, 1>; std::size_t = long unsigned int]’:
+/usr/include/c++/13/bits/hashtable_policy.h:1310:18:   required from ‘std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::__hash_code std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::_M_hash_code(const _Key&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _ExtractKey = std::__detail::_Identity; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; bool __cache_hash_code = true; __hash_code = long unsigned int]’
+/usr/include/c++/13/bits/hashtable.h:1700:46:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::const_iterator std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::find(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; const_iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 3, 1>, Eigen::Matrix<int, 3, 1>, std::allocator<Eigen::Matrix<int, 3, 1> >, std::__detail::_Identity, std::equal_to<Eigen::Matrix<int, 3, 1> >, matrix_hash<Eigen::Matrix<int, 3, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, true, true> >::const_iterator; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/hashtable.h:1749:23:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::size_type std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::count(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/unordered_set.h:693:26:   required from ‘std::unordered_set<_Value, _Hash, _Pred, _Alloc>::size_type std::unordered_set<_Value, _Hash, _Pred, _Alloc>::count(const key_type&) const [with _Value = Eigen::Matrix<int, 3, 1>; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _Pred = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:414:30:   required from here
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:50:26: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘Eigen::EigenBase<Eigen::Matrix<int, 3, 1> >::Index’ {aka ‘long int’} [-Wsign-compare]
+   50 |     for (size_t i = 0; i < matrix.size(); ++i) {
+      |                        ~~^~~~~~~~~~~~~~~
+In file included from /repo/navigation/HAVEN-Planner/src/planner/plan_env/test/test_ground_raycast.cpp:2:
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h: In instantiation of ‘std::size_t matrix_hash<T>::operator()(const T&) const [with T = Eigen::Matrix<int, 3, 1>; std::size_t = long unsigned int]’:
+/usr/include/c++/13/bits/hashtable_policy.h:1310:18:   required from ‘std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::__hash_code std::__detail::_Hash_code_base<_Key, _Value, _ExtractKey, _Hash, _RangeHash, _Unused, __cache_hash_code>::_M_hash_code(const _Key&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _ExtractKey = std::__detail::_Identity; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; bool __cache_hash_code = true; __hash_code = long unsigned int]’
+/usr/include/c++/13/bits/hashtable.h:1700:46:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::const_iterator std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::find(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; const_iterator = std::__detail::_Insert_base<Eigen::Matrix<int, 3, 1>, Eigen::Matrix<int, 3, 1>, std::allocator<Eigen::Matrix<int, 3, 1> >, std::__detail::_Identity, std::equal_to<Eigen::Matrix<int, 3, 1> >, matrix_hash<Eigen::Matrix<int, 3, 1> >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, true, true> >::const_iterator; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/hashtable.h:1749:23:   required from ‘std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::size_type std::_Hashtable<_Key, _Value, _Alloc, _ExtractKey, _Equal, _Hash, _RangeHash, _Unused, _RehashPolicy, _Traits>::count(const key_type&) const [with _Key = Eigen::Matrix<int, 3, 1>; _Value = Eigen::Matrix<int, 3, 1>; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; _ExtractKey = std::__detail::_Identity; _Equal = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _RangeHash = std::__detail::_Mod_range_hashing; _Unused = std::__detail::_Default_ranged_hash; _RehashPolicy = std::__detail::_Prime_rehash_policy; _Traits = std::__detail::_Hashtable_traits<true, true, true>; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/usr/include/c++/13/bits/unordered_set.h:693:26:   required from ‘std::unordered_set<_Value, _Hash, _Pred, _Alloc>::size_type std::unordered_set<_Value, _Hash, _Pred, _Alloc>::count(const key_type&) const [with _Value = Eigen::Matrix<int, 3, 1>; _Hash = matrix_hash<Eigen::Matrix<int, 3, 1> >; _Pred = std::equal_to<Eigen::Matrix<int, 3, 1> >; _Alloc = std::allocator<Eigen::Matrix<int, 3, 1> >; size_type = long unsigned int; key_type = Eigen::Matrix<int, 3, 1>]’
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:414:30:   required from here
+/repo/navigation/HAVEN-Planner/src/planner/plan_env/include/plan_env/grid_map.h:50:26: warning: comparison of integer expressions of different signedness: ‘size_t’ {aka ‘long unsigned int’} and ‘Eigen::EigenBase<Eigen::Matrix<int, 3, 1> >::Index’ {aka ‘long int’} [-Wsign-compare]
+   50 |     for (size_t i = 0; i < matrix.size(); ++i) {
+      |                        ~~^~~~~~~~~~~~~~~
+---
+Finished <<< plan_env [32.3s]
+Starting >>> path_searching
+Finished <<< path_searching [6.77s]
+--- stderr: path_searching
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/pcl_conversionsConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/plan_envConfig.cmake:41 (include)
+  CMakeLists.txt:11 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+---
+Starting >>> bspline_opt
+--- stderr: bspline_opt
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/pcl_conversionsConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/plan_envConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/path_searchingConfig.cmake:41 (include)
+  CMakeLists.txt:11 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+In file included from /repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/gradient_descent_optimizer.cpp:1:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/gradient_descent_optimizer.h:15:34: warning: extra ‘;’ [-Wpedantic]
+   15 |   EIGEN_MAKE_ALIGNED_OPERATOR_NEW;
+      |                                  ^
+      |                                  -
+In file included from /repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/bspline_optimizer.h:9,
+                 from /repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:1:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/lbfgs.hpp: In function ‘int lbfgs::line_search_morethuente(int, double*, double*, double*, double*, double*, const double*, const double*, const double*, const double*, callback_data_t*, const lbfgs_parameter_t*)’:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/lbfgs.hpp:723:54: warning: unused parameter ‘gp’ [-Wunused-parameter]
+  723 |                                        const double *gp,
+      |                                        ~~~~~~~~~~~~~~^~
+In file included from /repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:2:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/gradient_descent_optimizer.h: At global scope:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/include/bspline_opt/gradient_descent_optimizer.h:15:34: warning: extra ‘;’ [-Wpedantic]
+   15 |   EIGEN_MAKE_ALIGNED_OPERATOR_NEW;
+      |                                  ^
+      |                                  -
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp: In static member function ‘static int haven_planner::BsplineOptimizer::earlyExit(void*, const double*, const double*, double, double, double, double, int, int, int)’:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:66: warning: unused parameter ‘x’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                    ~~~~~~~~~~~~~~^
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:83: warning: unused parameter ‘g’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                     ~~~~~~~~~~~~~~^
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:99: warning: unused parameter ‘fx’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                      ~~~~~~~~~~~~~^~
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:116: warning: unused parameter ‘xnorm’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                       ~~~~~~~~~~~~~^~~~~
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:136: warning: unused parameter ‘gnorm’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                                           ~~~~~~~~~~~~~^~~~~
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:156: warning: unused parameter ‘step’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                                                               ~~~~~~~~~~~~~^~~~
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:166: warning: unused parameter ‘n’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                                                                                  ~~~~^
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:173: warning: unused parameter ‘k’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                                                                                         ~~~~^
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:393:180: warning: unused parameter ‘ls’ [-Wunused-parameter]
+  393 |   int BsplineOptimizer::earlyExit(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
+      |                                                                                                                                                                                ~~~~^~
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp: In member function ‘bool haven_planner::BsplineOptimizer::rebound_optimize()’:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:1074:14: warning: ISO C++ forbids variable length array ‘q’ [-Wvla]
+ 1074 |       double q[variable_num_];
+      |              ^
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp: In member function ‘bool haven_planner::BsplineOptimizer::refine_optimize()’:
+/repo/navigation/HAVEN-Planner/src/planner/bspline_opt/src/bspline_optimizer.cpp:1171:12: warning: ISO C++ forbids variable length array ‘q’ [-Wvla]
+ 1171 |     double q[variable_num_];
+      |            ^
+---
+Finished <<< bspline_opt [16.2s]
+Starting >>> traj_utils
+--- stderr: traj_utils
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/pcl_conversionsConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/plan_envConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/path_searchingConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/bspline_opt/share/bspline_opt/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/bspline_opt/share/bspline_opt/cmake/bspline_optConfig.cmake:41 (include)
+  CMakeLists.txt:10 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+In file included from /repo/navigation/HAVEN-Planner/src/planner/traj_utils/src/polynomial_traj.cpp:2:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::init()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:47:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+   47 |     for (int i = 0; i < times.size(); ++i)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getLength()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:186:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<Eigen::Matrix<double, 3, 1> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  186 |     for (int i = 1; i < traj_vec3d.size(); ++i)
+      |                     ~~^~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getMeanVel()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:197:12: warning: unused variable ‘mean_vel’ [-Wunused-variable]
+  197 |     double mean_vel = length / time_sum;
+      |            ^~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:198:3: warning: no return statement in function returning non-void [-Wreturn-type]
+  198 |   }
+      |   ^
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getAccCost()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:205:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  205 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getJerk()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:220:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  220 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::getMeanAndMaxVel(double&, double&)’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:253:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  253 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::getMeanAndMaxAcc(double&, double&)’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:292:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  292 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+In file included from /repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/planning_visualization.h:9,
+                 from /repo/navigation/HAVEN-Planner/src/planner/traj_utils/src/planning_visualization.cpp:1:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::init()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:47:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+   47 |     for (int i = 0; i < times.size(); ++i)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getLength()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:186:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<Eigen::Matrix<double, 3, 1> >::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  186 |     for (int i = 1; i < traj_vec3d.size(); ++i)
+      |                     ~~^~~~~~~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getMeanVel()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:197:12: warning: unused variable ‘mean_vel’ [-Wunused-variable]
+  197 |     double mean_vel = length / time_sum;
+      |            ^~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:198:3: warning: no return statement in function returning non-void [-Wreturn-type]
+  198 |   }
+      |   ^
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getAccCost()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:205:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  205 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘double PolynomialTraj::getJerk()’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:220:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  220 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::getMeanAndMaxVel(double&, double&)’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:253:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  253 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h: In member function ‘void PolynomialTraj::getMeanAndMaxAcc(double&, double&)’:
+/repo/navigation/HAVEN-Planner/src/planner/traj_utils/include/traj_utils/polynomial_traj.h:292:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘std::vector<double>::size_type’ {aka ‘long unsigned int’} [-Wsign-compare]
+  292 |     for (int s = 0; s < times.size(); ++s)
+      |                     ~~^~~~~~~~~~~~~~
+---
+Finished <<< traj_utils [8.31s]
+Starting >>> haven_planner
+--- stderr: haven_planner
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/pcl/Modules/FindFLANN.cmake:45 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  CMake variable FLANN_ROOT is set to:
+
+    /usr
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:261 (find_package)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:306 (find_flann)
+  /usr/lib/x86_64-linux-gnu/cmake/pcl/PCLConfig.cmake:570 (find_external_library)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /opt/ros/jazzy/share/pcl_conversions/cmake/pcl_conversionsConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/plan_env/share/plan_env/cmake/plan_envConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/path_searching/share/path_searching/cmake/path_searchingConfig.cmake:41 (include)
+  /repo/install/deployment_fix_check/bspline_opt/share/bspline_opt/cmake/ament_cmake_export_dependencies-extras.cmake:21 (find_package)
+  /repo/install/deployment_fix_check/bspline_opt/share/bspline_opt/cmake/bspline_optConfig.cmake:41 (include)
+  CMakeLists.txt:11 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp: In function ‘int main()’:
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp:115:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+  115 |  for(auto &p:sharp_rate)p.curvature_rate=40.;rate_limited.setPath(sharp_rate);
+      |  ^~~
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp:115:46: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+  115 |  for(auto &p:sharp_rate)p.curvature_rate=40.;rate_limited.setPath(sharp_rate);
+      |                                              ^~~~~~~~~~~~
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp: In lambda function:
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp:125:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  125 |  if(!route.empty())arc+=(p-route.back().p).head<2>().norm();route.push_back({p,arc/.5,arc,k});};
+      |  ^~
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_spatial_tracker.cpp:125:61: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  125 |  if(!route.empty())arc+=(p-route.back().p).head<2>().norm();route.push_back({p,arc/.5,arc,k});};
+      |                                                             ^~~~~
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/src/planner_manager.cpp: In member function ‘bool haven_planner::SCANPlannerManager::planWheelTrajectory(const Eigen::Vector3d&, const Eigen::Vector3d&)’:
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/src/planner_manager.cpp:462:34: warning: missing initializer for member ‘haven_planner::SCANPlannerManager::planWheelTrajectory(const Eigen::Vector3d&, const Eigen::Vector3d&)::Profile::stages’ [-Wmissing-field-initializers]
+  462 |     } profile{node_->get_logger()};
+      |                                  ^
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_intent_frs.cpp: In member function ‘virtual void SnapshotTracks_UncertainFilterVelocityCannotTrainFalseAcceleration_Test::TestBody()’:
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_intent_frs.cpp:235:7: warning: suggest explicit braces to avoid ambiguous ‘else’ [-Wdangling-else]
+  235 |     if(i<28) EXPECT_DOUBLE_EQ(b.bank.tracks.at(s.id).center.norm(),0);
+      |       ^
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_dynamic_local_path.cpp: In member function ‘virtual void DynamicLocalPath_DetoursRejoinAndRemainBounded_Test::TestBody()’:
+/repo/navigation/HAVEN-Planner/src/planner/plan_manage/test/test_dynamic_local_path.cpp:10:70: warning: suggest explicit braces to avoid ambiguous ‘else’ [-Wdangling-else]
+   10 |   for(const auto& q:p){EXPECT_LE(std::abs(q.y()),std::abs(d)+1e-9);if(q.x()>=3.)EXPECT_NEAR(q.y(),0.,1e-9);}
+      |                                                                      ^
+---
+[Processing: haven_planner]
+Finished <<< haven_planner [32.5s]
+
+Summary: 15 packages finished [1min 36s]
+  8 packages had stderr output: bspline_opt haven_planner local_sensing_node map_generator mockamap path_searching plan_env traj_utils

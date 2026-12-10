@@ -1,0 +1,42 @@
+Running main() from /opt/ros/jazzy/src/gtest_vendor/src/gtest_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from CeilingSurface
+[ RUN      ] CeilingSurface.MeasuredBoundsArePublishedAndVoxelOnlyHitsStayConservative
+[WARN] [1796877405.981319687] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796877405.981328483] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+hit: 1.7346
+miss: -0.847298
+min log: -1.99243
+max: 3.89182
+thresh log: 1.38629
+[pcl::fromPCLPointCloud2] No data to copy.
+[       OK ] CeilingSurface.MeasuredBoundsArePublishedAndVoxelOnlyHitsStayConservative (2304 ms)
+[----------] 1 test from CeilingSurface (2304 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2304 ms total)
+[  PASSED  ] 1 test.
+Internal ctest changing into directory: /repo/build/deployment_fix_check/haven_planner
+Test project /repo/build/deployment_fix_check/haven_planner
+    Start  1: test_spatial_tracker
+1/7 Test  #1: test_spatial_tracker .............   Passed    0.00 sec
+    Start  2: test_wheel_timing
+2/7 Test  #2: test_wheel_timing ................   Passed    0.02 sec
+    Start  7: test_dynamic_local_path
+3/7 Test  #7: test_dynamic_local_path ..........   Passed    0.04 sec
+    Start  8: test_active_escape
+4/7 Test  #8: test_active_escape ...............   Passed    0.06 sec
+    Start  9: test_joint_rollout
+5/7 Test  #9: test_joint_rollout ...............   Passed    0.17 sec
+    Start 10: test_intent_frs
+6/7 Test #10: test_intent_frs ..................   Passed    0.04 sec
+    Start 11: test_height_safety
+7/7 Test #11: test_height_safety ...............   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+gtest    =   0.35 sec*proc (5 tests)
+
+Total Test time (real) =   0.38 sec

@@ -1,0 +1,46 @@
+336L 真机导航部署（2026-12-10 修复版）
+
+本次代码在本机 Jazzy / x86_64 容器编译、ROS 消息回归及 MuJoCo 闭环验证。
+没有在 RDK Humble / ARM 实机执行。下列命令由操作人员在实机部署时执行。
+
+1. 更新前先用旧版本 stop 停止旧导航、定位和建图链路。
+   新版本只停止自己登记的进程，不会按名称杀掉其他相机或旧版未登记进程。
+   不要同时运行手动底盘控制与导航控制。
+
+2. 在目标机 robot_core 根目录重新编译底盘和导航（两者必须一起更新）：
+   source setup.sh
+   colcon --log-base log/ros_ws build --base-paths robot/wheeled_legged_pkg --build-base build/ros_ws --install-base install/ros_ws --packages-select wheeled_legged_pkg
+   bash build.sh ws_nav
+   source setup.sh
+
+3. 核对相机、安装外参与真实编码器：
+   scripts/config/slash_336l_mount.yaml 是原工程的安装值，不是本次重新测量的标定。
+   按实机测量核对 base_link 到 camera_link 的 xyz / quaternion。
+   相机工厂标定默认位于 perception/visual_dynamic_perception/runtime/336l/calibration.json。
+   CAMERA_SERIAL 必须与工厂标定一致。不同相机不得复用同一文件。
+   新版本 /robot/leg_height_stamped 必须来自真实 /robot_joint_states 编码器，不能由命令回填。
+   必须重启重新编译后的 wl_base_node；本次未自动启动任何串口驱动。
+
+4. 重新建图（新版完整 IMU / 相机 / 机体变换改变了地图几何基准）：
+   CAMERA_SERIAL=<实际序列号> bash scripts/run/run_336l_vins_mapping.sh --no-rviz
+   建图结束后：
+   bash scripts/run/run_336l_vins_mapping.sh stop
+   默认新地图 data/rtabmap_maps/rtabmap_336l_vins_v2.db；旧地图保留。
+   新地图旁有 .navigation_geometry.json，用于阻止外参不匹配的重用。
+
+5. 启动完整导航：
+   CAMERA_SERIAL=<实际序列号> bash scripts/run/run_336l_vins_navigation.sh --no-rviz
+   bash scripts/run/run_336l_vins_navigation.sh status
+   仅当深度、相机参数、定位、带时间戳腿高、地图应用反馈、FRS、输出门控与底盘源检查全部通过才报告就绪。
+   高度下发统一限制 0.14–0.36 m。短时数据中断停车并保持姿态，不自动抬升。
+
+6. 停止与手动接管：
+   bash scripts/run/run_336l_vins_navigation.sh stop
+   stop 先锁定停车，再退出自己启动的组件；底盘继续保持 navigation 模式以防旧指令接管。
+   确认导航已经停止，再切手动控制：
+   ros2 param set /wl_base_node command_source manual
+   导航模式底盘只接收 /navigation/chassis_cmd_vel 和 /navigation/chassis_cmd_posture。
+   /cmd_vel 和 /cmd_posture 仍用于监视，但不会绕过导航门控驱动底盘。
+
+结果与备份：output/deployment_fixes_20261210/
+完整说明见同目录 report.txt；本次没有修改论文或已有实验归档。

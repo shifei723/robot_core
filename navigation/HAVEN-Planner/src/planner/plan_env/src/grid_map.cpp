@@ -53,10 +53,17 @@ void GridMap::initMap(rclcpp::Node *node)
   obstacle_debug_pub_ = node_->create_publisher<sensor_msgs::msg::PointCloud2>("grid_map/obstacle_points", rclcpp::SensorDataQoS());
 
   load_parameter(node_, "grid_map.dynamic_mask_sentinel", dynamic_mask_sentinel_, -1);
-  load_parameter(node_, "grid_map.skip_invalid_depth", skip_invalid_depth_, false);
+  load_parameter(node_, "grid_map.skip_invalid_depth", skip_invalid_depth_, true);
   load_parameter(node_, "grid_map.require_camera_info", require_camera_info_, false);
+  load_parameter(node_, "grid_map.input_max_age",input_max_age_,.3);
+  load_parameter(node_, "grid_map.pose_match_tolerance",pose_match_tolerance_,.02);
+  if(!std::isfinite(input_max_age_) || input_max_age_<=0 || input_max_age_>.8 ||
+     !std::isfinite(pose_match_tolerance_) || pose_match_tolerance_<=0 || pose_match_tolerance_>.1)
+    throw std::invalid_argument("Invalid depth source-age or pose-match bound");
+  std::string camera_info_topic;
+  load_parameter(node_, "grid_map.camera_info_topic",camera_info_topic,std::string("/dynamic_obstacles/camera_info"));
   if(require_camera_info_) camera_info_sub_=node_->create_subscription<sensor_msgs::msg::CameraInfo>(
-    "/dynamic_obstacles/camera_info",10,[this](sensor_msgs::msg::CameraInfo::ConstSharedPtr msg) {camera_info_=msg;});
+    camera_info_topic,10,[this](sensor_msgs::msg::CameraInfo::ConstSharedPtr msg) {camera_info_=msg;});
 
   /* get parameter */
   double x_size, y_size, z_size;
@@ -253,6 +260,7 @@ void GridMap::initMap(rclcpp::Node *node)
 
     sync_image_pose_.reset(new message_filters::Synchronizer<SyncPolicyImagePose>(
         SyncPolicyImagePose(100), *depth_sub_, *depth_pose_sub_));
+    sync_image_pose_->setMaxIntervalDuration(rclcpp::Duration::from_seconds(pose_match_tolerance_));
     sync_image_pose_->registerCallback(
         std::bind(&GridMap::depthPoseCallback, this, std::placeholders::_1, std::placeholders::_2));
   }
@@ -368,6 +376,9 @@ void GridMap::rebuildInflationOffsets()
 void GridMap::setGroundZ(double z_ground)
 {
   if (!std::isfinite(z_ground)) return;
+  if (std::abs(mp_.ground_height_ - z_ground) > 1e-9) {
+    prior_last_data_.clear(); prior_last_point_step_ = 0;
+  }
   mp_.ground_height_ = z_ground;
   mp_.height_min_pass_ = mp_.base_height_min_pass_ + z_ground;
   mp_.height_max_ = mp_.base_height_max_ + z_ground;
@@ -900,7 +911,7 @@ void GridMap::projectDepthImage()
       }
       else if (depth > mp_.depth_filter_maxdist_)
       {
-        depth = mp_.max_ray_length_ + 0.1;
+        depth = std::min(depth,mp_.max_ray_length_ + 0.1);
       }
 
       // project to world frame
@@ -1222,6 +1233,11 @@ void GridMap::depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr &i
   if (mp_.sensor_type_ != "depth")
     return;
 
+  const double depth_age=(node_->now()-rclcpp::Time(img->header.stamp)).seconds();
+  const double pose_age=(node_->now()-rclcpp::Time(pose->header.stamp)).seconds();
+  if(depth_age<-.05 || depth_age>input_max_age_ || pose_age<-.05 || pose_age>input_max_age_ ||
+     pose->header.frame_id!=mp_.frame_id_ ||
+     std::abs((rclcpp::Time(img->header.stamp)-rclcpp::Time(pose->header.stamp)).seconds())>pose_match_tolerance_)return;
   if(require_camera_info_) {
     if(!camera_info_ || camera_info_->width!=img->width || camera_info_->height!=img->height ||
        camera_info_->header.frame_id!=img->header.frame_id ||
@@ -1398,6 +1414,9 @@ void GridMap::priorCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
   if(msg->header.frame_id!=mp_.frame_id_) return;
   const double age=(node_->now()-rclcpp::Time(msg->header.stamp)).seconds();
   if(age<-.05 || age>.8) return;
+  if(msg->point_step==prior_last_point_step_ && msg->data==prior_last_data_) {
+    sensor_msgs::msg::PointCloud2 applied;applied.header=msg->header;prior_applied_pub_->publish(applied);return;
+  }
   pcl::PointCloud<pcl::PointXYZ> cloud;pcl::fromROSMsg(*msg,cloud);
   decltype(prior_voxels_) voxels;decltype(prior_columns_) columns;decltype(prior_surface_min_z_) surfaces;
   for(const auto& p:cloud) {
@@ -1412,6 +1431,7 @@ void GridMap::priorCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
     if(found==columns.end()) columns.emplace(xy,z);else found->second=std::min(found->second,z);
   }
   prior_voxels_.swap(voxels);prior_columns_.swap(columns);prior_surface_min_z_.swap(surfaces);
+  prior_last_data_=msg->data;prior_last_point_step_=msg->point_step;
   // A header-only acknowledgement is sent only after the planner layer is replaced.
   sensor_msgs::msg::PointCloud2 applied;applied.header=msg->header;prior_applied_pub_->publish(applied);
 }

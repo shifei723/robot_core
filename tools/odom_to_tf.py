@@ -1,44 +1,18 @@
 #!/usr/bin/env python3
-"""odom_to_tf.py — 把 VINS 的 Odometry 转成 TF，并重定向到 REP-103 的 base frame。
+"""VINS IMU odometry -> physical robot base odometry and TF.
 
-做两件事:
+With calibration_file, compose the complete IMU/camera/robot SE(3), including
+mounting translation, lever-arm velocity and covariance. The calibrated output
+follows ROS Odometry: both linear and angular twist are expressed in base_link.
+Only the legacy rotation-only adapter retains world-linear compatibility.
 
-1. 补 TF。VINS-Fusion 的 pubTF() 第一行就是 `return; // tmp.`，完全不发 TF
-   （且其函数体内用了未初始化的 TransformBroadcaster 指针，去掉 return 会崩），
-   只发 /odometry 消息。而 rtabmap 需要 TF 才能把里程计位姿插值到图像时刻
-   （approx_sync 下 odom 15Hz / 图像 30Hz，时间戳对不齐）。
+Without calibration_file the historical rotation-only adapter remains available
+for old camera-only experiments. The 336L mapping/navigation entry points always
+provide a serial-checked calibration and a shared physical mount configuration.
 
-2. 把 base frame 换成 REP-103。VINS 的 body 帧就是 IMU 光学系(x右 y下 z前)，
-   而 rtabmap 的 Grid 地面分割假定 base frame 是 REP-103(x前 y左 z上):
-   它从位姿里取 roll/pitch 把点云"水平化"后再分离地面与障碍
-   （见 LocalGridMaker.cpp 中 Grid/MapFrameProjection 的分支）。
-   拿 body 直接当 base frame 时，相机水平前视的 roll 恒为 -90°（实测数据库里
-   中位数 -89.1°），水平化等于把每帧点云又绕 x 轴转了 89°，2D 栅格图彻底错乱。
-   而 3D 点云不经过这段代码，所以看着完全正常——很容易误判成 TF 绑错。
-   所以这里额外发布一个与 body 同原点、姿态转成 REP-103 的 base_link:
-       T_world_base = T_world_body · T_body_base   (T_body_base 为纯旋转)
-   并把里程计重发到 out_topic（child_frame_id=base_link）供 rtabmap 订阅。
-   注意 rtabmap 并不校验 odom 的 child_frame_id（CoreWrapper 里只在发布时用到
-   该字段），它直接把消息位姿当成 map→frame_id，所以话题与 frame_id 必须成对改。
-
-   twist.linear 原样透传: VINS 填的 twist.linear 是 world 系速度(estimator.Vs)，本就不符
-   ROS "twist 表达在 child frame" 的约定，与 base frame 选哪个无关；
-   twist.angular 为 VINS 同时刻 IMU 减偏置后的 body 系角速度，须旋转到 base；
-   协方差按相同变换传播（输入未提供时不虚构其置信度）。
-
-内置发散保护: VINS-Fusion 没有零速约束，相机长时间静止时加速度计 bias
-      与重力方向不可解耦，bias 一漂位置就会二次积分爆炸（实测静止
-      29 秒后开始发散，5 分钟跑到 1500 米）。发散后若继续转发 TF，
-      rtabmap 会把节点撑成几百米范围的栅格图（实测 7699x10832 格），
-      rviz 内存吃到 2.7GB、整机 load 上 9。所以一旦测到超物理上限的
-      速度就停止转发，让 TF 树主动断开以保护下游。
-
-用法:
-  python3 odom_to_tf.py                                     # /odometry → /odometry_base
-  python3 odom_to_tf.py --ros-args -p odom_topic:=/xxx      # 指定输入话题
-  python3 odom_to_tf.py --ros-args -p base_frame:=''        # 关闭重定向，原样转发 body
-  python3 odom_to_tf.py --ros-args -p initial_base_height:=0.28  # 首帧 z 锚定到机体高度
-  python3 odom_to_tf.py --ros-args -p max_speed:=0.0        # 0 = 关闭发散保护
+Reject stale/reordered source timestamps. Initial z may be anchored once from
+fresh joint FK; subsequent VINS vertical motion is preserved. No ground truth or
+commanded height is substituted for physical measurements.
 """
 import math
 import copy
@@ -48,9 +22,14 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import JointState
 from geometry_msgs.msg import TransformStamped
 from std_msgs.msg import Float32
 from tf2_ros import TransformBroadcaster
+import numpy as np
+from scipy.spatial.transform import Rotation
+from navigation_geometry import Geometry
+from input_freshness import FreshInput
 
 # body(光学系 x右 y下 z前) → base_link(REP-103 x前 y左 z上) 的纯旋转:
 # base 的三轴在 body 中依次是 z、-x、-y。四元数按 (x,y,z,w) 排列。
@@ -90,6 +69,15 @@ class OdomToTf(Node):
         # 置空则不做重定向，退回“原样转发 body”的行为
         self.base_frame = self.declare_parameter('base_frame', 'base_link').value
         out_topic = self.declare_parameter('out_topic', default_out_topic).value
+        calibration = self.declare_parameter('calibration_file', '').value
+        self.geometry = None
+        if calibration:
+            xyz = self.declare_parameter('base_camera_xyz', [.096, 0., .290]).value
+            q = self.declare_parameter('base_camera_quaternion', [0., 0., 0., 1.]).value
+            self.geometry = Geometry.load(calibration, xyz, q)
+            signature=self.declare_parameter('geometry_signature',self.geometry.signature).value
+            if signature!=self.geometry.signature:raise ValueError('Calibration/mount changed: regenerate geometry parameters')
+        self.input_guard = FreshInput(self.declare_parameter('max_source_age', .3).value)
         # 手持步行 < 2 m/s，快跑 ~4 m/s；取 5 m/s 作为“物理上不可能”的判定线
         self.max_speed = self.declare_parameter('max_speed', 5.0).value
         # 发散判定的最小评估时间窗(s)。高频里程计(如 200Hz 的 /imu_propagate)下
@@ -110,6 +98,8 @@ class OdomToTf(Node):
         self.use_leg_height_z = bool(self.declare_parameter(
             'use_leg_height_z', False).value)
         self.add_on_set_parameters_callback(self._on_param_set)
+        self.anchor_from_leg_height = bool(self.declare_parameter('anchor_from_leg_height', False).value)
+        self.use_stamped_leg_height = bool(self.declare_parameter('use_stamped_leg_height',False).value)
         self.latest_leg_height = None
         self.latest_leg_height_time = 0.0
         self.initial_input_z = None
@@ -123,7 +113,9 @@ class OdomToTf(Node):
         self.pub = (self.create_publisher(Odometry, out_topic, qos)
                     if self.base_frame else None)
         self.create_subscription(Odometry, topic, self.cb, qos)
-        if self.base_frame and self.leg_height_topic:
+        if self.use_stamped_leg_height:
+            self.create_subscription(JointState,'/robot/leg_height_stamped',self._stamped_leg_height_cb,1)
+        elif self.base_frame and self.leg_height_topic:
             self.create_subscription(
                 Float32, self.leg_height_topic, self._leg_height_cb, 10)
         self.count = 0
@@ -146,6 +138,14 @@ class OdomToTf(Node):
                 self.use_leg_height_z = bool(p.value)
         return SetParametersResult(successful=True)
 
+    def _stamped_leg_height_cb(self,msg):
+        if msg.header.frame_id!='base_link' or msg.name!=['leg_height'] or len(msg.position)!=1:return
+        source=msg.header.stamp.sec+msg.header.stamp.nanosec*1e-9
+        age=self.get_clock().now().nanoseconds*1e-9-source
+        h=float(msg.position[0])
+        if not -.05<=age<=.3 or not math.isfinite(h) or not .08<=h<=.45:return
+        self.latest_leg_height=h;self.latest_leg_height_time=time.monotonic()-max(0.,age)
+
     def _leg_height_cb(self, msg):
         h = float(msg.data)
         if math.isfinite(h) and 0.08 <= h <= 0.45:
@@ -155,6 +155,34 @@ class OdomToTf(Node):
     def cb(self, msg):
         if self.diverged:
             return
+        if self.anchor_from_leg_height and self.initial_input_z is None:
+            if self.latest_leg_height is None or time.monotonic()-self.latest_leg_height_time>.5:return
+            self.initial_base_height=self.latest_leg_height+self.base_wheel_offset
+        # Reject delayed/reordered poses before refreshing any state or TF.
+        t_source = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if not self.input_guard.accept(t_source, self.get_clock().now().nanoseconds*1e-9):
+            return
+        qin = msg.pose.pose.orientation
+        pin = msg.pose.pose.position
+        if not all(math.isfinite(v) for v in (pin.x,pin.y,pin.z,qin.x,qin.y,qin.z,qin.w)) or abs(math.sqrt(qin.x**2+qin.y**2+qin.z**2+qin.w**2)-1.)>.05:
+            return
+        if self.geometry is not None:
+            source_q = (qin.x,qin.y,qin.z,qin.w)
+            lin=msg.twist.twist.linear;ang=msg.twist.twist.angular
+            twb,velocity,omega=self.geometry.base_state((pin.x,pin.y,pin.z),source_q,
+                (lin.x,lin.y,lin.z),(ang.x,ang.y,ang.z))
+            if not np.isfinite(velocity).all() or not np.isfinite(omega).all():return
+            msg=copy.deepcopy(msg)
+            msg.pose.pose.position.x,msg.pose.pose.position.y,msg.pose.pose.position.z=map(float,twb[:3,3])
+            qq=Rotation.from_matrix(twb[:3,:3]).as_quat()
+            msg.pose.pose.orientation.x,msg.pose.pose.orientation.y,msg.pose.pose.orientation.z,msg.pose.pose.orientation.w=map(float,qq)
+            velocity=twb[:3,:3].T@velocity
+            msg.twist.twist.linear.x,msg.twist.twist.linear.y,msg.twist.twist.linear.z=map(float,velocity)
+            msg.twist.twist.angular.x,msg.twist.twist.angular.y,msg.twist.twist.angular.z=map(float,omega)
+            for field,jac in [('pose',self.geometry.pose_jacobian(source_q)),('twist',self.geometry.base_velocity_jacobian(source_q))]:
+                value=getattr(msg,field)
+                cov=np.asarray(value.covariance).reshape(6,6)
+                value.covariance=list(map(float,(jac@cov@jac.T).ravel()))
         p = msg.pose.pose.position
         t_now = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         if self.initial_input_z is None:
@@ -191,7 +219,7 @@ class OdomToTf(Node):
         child, quat = msg.child_frame_id, (q.x, q.y, q.z, q.w)
         if self.base_frame:
             # 与 body 同原点，所以只右乘旋转、平移保持不变
-            child, quat = self.base_frame, quat_mul(quat, Q_BODY_BASE)
+            child, quat = self.base_frame, (quat if self.geometry is not None else quat_mul(quat, Q_BODY_BASE))
 
         t = TransformStamped()
         t.header = msg.header
@@ -215,7 +243,7 @@ class OdomToTf(Node):
             out.pose.pose.position.z = out_z
             out.pose.pose.orientation = t.transform.rotation
             out.pose.covariance = msg.pose.covariance
-            out.twist = body_twist_to_base(msg.twist)  # 线速度 world，角速度 base
+            out.twist = msg.twist if self.geometry is not None else body_twist_to_base(msg.twist)  # calibrated: both base; legacy: world linear / base angular
             self.pub.publish(out)
 
         self.count += 1
